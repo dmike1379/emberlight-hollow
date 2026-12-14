@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Emberlight">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Emberlight Hollow</title>
+<meta name="claude:search" content="A 3D low-poly forest survival game played in the browser. Players make an avatar, gather wood, hunt, craft gear and keep a campfire burning to survive ten nights against a shadowy creature. Dark woods, firelight and fog, with touch controls on phones.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- ===== HUD ===== -->
+<div id="hud" class="hidden">
+  <div id="bars">
+    <div class="bar hp"><span class="ico"><svg viewBox="0 0 20 20"><path d="M10 17s-7-4.4-7-9a4 4 0 0 1 7-2.6A4 4 0 0 1 17 8c0 4.6-7 9-7 9z"/></svg></span><div class="track"><div class="fill"></div></div></div>
+    <div class="bar food"><span class="ico"><svg viewBox="0 0 20 20"><circle cx="10" cy="11" r="6"/><rect x="9" y="2" width="2" height="5" rx="1"/></svg></span><div class="track"><div class="fill"></div></div></div>
+    <div class="bar warm"><span class="ico"><svg viewBox="0 0 20 20"><path d="M10 2c1 4 5 5 5 10a5 5 0 0 1-10 0c0-3 2-4 2-6 1 1 2 2 2 3 0-3 1-5 1-7z"/></svg></span><div class="track"><div class="fill"></div></div></div>
+    <div id="fireBar" class="bar fire"><span class="lbl">FIRE</span><div class="track"><div class="fill"></div></div></div>
+  </div>
+  <div id="clock">
+    <div id="clockDial"><div id="clockHand"></div></div>
+    <div><div id="nightText">Day 1</div><div id="phaseText">Morning</div></div>
+  </div>
+  <div id="topRight">
+    <div id="menuRow">
+      <button class="mini" data-act="craft" title="Craft (C)">Craft</button>
+      <button class="mini" data-act="map" title="Map (M)">Map</button>
+      <button class="mini" data-act="journal" title="Journal (J)">Book</button>
+      <button class="mini" data-act="pause" title="Pause (Esc)">Pause</button>
+    </div>
+    <canvas id="minimap" width="150" height="150"></canvas>
+  </div>
+  <div id="prompt" class="hidden"></div>
+  <div id="inv"></div>
+  <div id="toolsRow"></div>
+  <div id="toasts"></div>
+  <div id="hint" class="hidden"><div id="hintText"></div><button id="hintClose" aria-label="Close hint">OK</button></div>
+  <div id="hintArrow" class="hidden"></div>
+  <div id="keyhint">WASD walk &middot; Shift run &middot; E act &middot; Q eat &middot; F cook &middot; T torch &middot; R sling &middot; G emote &middot; C craft &middot; M map &middot; drag to look</div>
+
+  <!-- touch controls -->
+  <div id="touch" class="hidden">
+    <div id="joyBase" class="hidden"><div id="joyKnob"></div></div>
+    <div id="btns">
+      <button class="tbtn big" data-act="action">ACT</button>
+      <button class="tbtn" data-act="eat">Eat</button>
+      <button class="tbtn" data-act="cook">Cook</button>
+      <button class="tbtn" data-act="torch">Torch</button>
+      <button class="tbtn" data-act="sling">Sling</button>
+      <button class="tbtn" data-act="sprint">Run</button>
+      <button class="tbtn" data-act="emote">Wave</button>
+    </div>
+  </div>
+  <div id="rotateTip" class="hidden">Turn your phone sideways. It plays best that way! <button id="rotateOk">OK</button></div>
+</div>
+
+<div id="vignette"></div>
+<div id="hurt"></div>
+<div id="frost"></div>
+<div id="fade"></div>
+
+<!-- ===== Title ===== -->
+<div id="title" class="panel full">
+  <div class="titlebg">
+    <svg class="pines" viewBox="0 0 1200 300" preserveAspectRatio="none"><path d="M0 300 L0 210 L40 120 L60 170 L90 60 L120 170 L150 110 L180 200 L210 90 L250 190 L290 40 L330 180 L360 130 L400 210 L430 100 L470 190 L520 70 L560 200 L600 150 L640 220 L680 80 L720 190 L760 120 L800 200 L840 50 L880 180 L920 140 L960 210 L1000 90 L1040 190 L1080 130 L1120 200 L1160 70 L1200 180 L1200 300 Z"/></svg>
+    <div class="ember"></div>
+  </div>
+  <div class="titlebox">
+    <h1>Emberlight <span>Hollow</span></h1>
+    <p class="sub">Keep the fire going. Make it through 10 nights!</p>
+    <div id="continueBox" class="hidden">
+      <button id="continueBtn" class="btn primary">Continue</button>
+      <div id="continueInfo" class="small"></div>
+    </div>
+    <div id="newBox">
+      <button id="newBtn" class="btn">New Game</button>
+    </div>
+    <button id="howBtn" class="btn ghost">How to play</button>
+    <div id="loadMsg" class="small"></div>
+  </div>
+</div>
+
+<!-- ===== Panels ===== -->
+<div id="avatarPanel" class="panel hidden"><div class="card avatar">
+  <div class="avwrap">
+    <div class="avleft">
+      <canvas id="avatarCanvas"></canvas>
+      <div class="small center">Drag to spin. Try a move:</div>
+      <div id="emoteRow"></div>
+    </div>
+    <div class="avright">
+      <h2 id="avTitle">Make your explorer</h2>
+      <label class="small">Name</label>
+      <input id="nameInput" maxlength="14" placeholder="Explorer" autocomplete="off">
+      <div id="avTabs"></div>
+      <div id="avOptions"></div>
+    </div>
+  </div>
+  <div class="avbtns">
+    <button class="btn ghost" id="avBack">Back</button>
+    <button class="btn" id="avRandom">Surprise me</button>
+    <button class="btn primary" id="avDone">Start!</button>
+  </div>
+</div></div>
+
+<div id="howPanel" class="panel hidden"><div class="card">
+  <h2>How to play</h2>
+  <ol>
+    <li>The fire is your home. Inside the glowing ring, you are safe.</li>
+    <li>In the day, get wood, stones and food.</li>
+    <li>Feed the fire wood. A big fire makes a big safe ring.</li>
+    <li>Cook meat at the fire. Do not eat red mushrooms.</li>
+    <li>At night, the Gloam comes out. It is scared of fire.</li>
+    <li>If it crouches, it will jump. Run to the side!</li>
+    <li>A torch keeps it back. You can hide in ferns too.</li>
+    <li>Wolves bite. Their fur makes a warm cloak.</li>
+    <li>Read the glowing stones. They help you find 5 Sun Shards.</li>
+    <li>Make it through 10 nights to win!</li>
+  </ol>
+  <p class="small">Keys: W A S D walk. Shift run. E act. Q eat. F cook. T torch. R sling. C craft. M map. J book. G wave. Esc pause. Drag the mouse to look.<br>Phone: left thumb walks. Drag on the right to look. Buttons are on the right.</p>
+  <button class="btn close">Got it</button>
+</div></div>
+
+<div id="craftPanel" class="panel hidden"><div class="card wide">
+  <h2>Craft</h2>
+  <div id="craftList"></div>
+  <div id="storeBox" class="hidden">
+    <h3>Camp Chest</h3>
+    <div id="storeInfo" class="small"></div>
+    <button class="btn small" id="storeIn">Put it all in</button>
+    <button class="btn small" id="storeOut">Take it all out</button>
+  </div>
+  <button class="btn close">Close</button>
+</div></div>
+
+<div id="mapPanel" class="panel hidden"><div class="card map">
+  <canvas id="bigmap" width="520" height="520"></canvas>
+  <div class="mapside">
+    <h2>Map</h2>
+    <div class="small legend"><span><i class="lg camp"></i>Fire</span><span><i class="lg chest"></i>Chest</span><span><i class="lg stone"></i>Stone</span><span><i class="lg shard"></i>Sun Shard</span><span><i class="lg den"></i>Wolf home</span><span><i class="lg you"></i>You</span></div>
+    <button class="btn close">Close</button>
+  </div>
+</div></div>
+
+<div id="journalPanel" class="panel hidden"><div class="card wide">
+  <h2>My Book</h2>
+  <h3>Treasures</h3><div id="keepGrid"></div>
+  <h3>Whisper Stones</h3><ol id="loreList"></ol>
+  <h3>Stats</h3><div id="statsBox" class="small"></div>
+  <button class="btn close">Close</button>
+</div></div>
+
+<div id="lorePanel" class="panel hidden"><div class="card">
+  <h2>Whisper Stone</h2>
+  <p id="loreText" class="lore"></p>
+  <p id="loreHint" class="small"></p>
+  <button class="btn close">Close</button>
+</div></div>
+
+<div id="pausePanel" class="panel hidden"><div class="card">
+  <h2>Paused</h2>
+  <div class="grid2">
+    <button class="btn primary close">Play</button>
+    <button class="btn" id="soundBtn">Sound: on</button>
+    <button class="btn" id="lookBtn">Change my look</button>
+    <button class="btn" id="hintsBtn">Hints: on</button>
+    <button class="btn" id="replayHintsBtn">Show hints again</button>
+    <button class="btn" id="howBtn2">How to play</button>
+    <button class="btn ghost" id="quitBtn">Save and quit</button>
+  </div>
+</div></div>
+
+<div id="koPanel" class="panel hidden dim"><div class="card center">
+  <h2>Knocked out!</h2>
+  <p id="koText"></p>
+</div></div>
+
+<div id="overPanel" class="panel hidden"><div class="card center">
+  <h2>The fire went out</h2>
+  <p>The fire was dark too long. The Gloam came into camp.</p>
+  <p class="small">Tip: get 8 wood before the sun goes down.</p>
+  <button class="btn primary" id="retryBtn">Try the night again</button>
+  <button class="btn ghost" id="overTitleBtn">Go to start</button>
+</div></div>
+
+<div id="winPanel" class="panel hidden"><div class="card center">
+  <h2 id="winTitle">Morning!</h2>
+  <p id="winText"></p>
+  <div id="winStats" class="small"></div>
+  <button class="btn primary" id="againBtn">Play a new forest</button>
+</div></div>
+
+<div id="errorPanel" class="panel hidden"><div class="card center">
+  <h2>Oops!</h2>
+  <p id="errorText"></p>
+</div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/babylonjs@9.40.0/babylon.js"></script>
+<script src="js/core.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/hints.js"></script>
+<script src="js/avatar.js"></script>
+<script src="js/render.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/avatar_ui.js"></script>
+<script src="js/input.js"></script>
+<script src="js/main.js"></script>
+<script>
+/* Offline install (PWA). Skipped inside frames (claude.ai refuses service workers) and on plain http,
+   except localhost with ?sw=1 for the check. */
+try {
+  var swHost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  var swOn = location.protocol === 'https:' || (swHost && /[?&]sw=1/.test(location.search));
+  if (swOn && 'serviceWorker' in navigator && window.self === window.top && location.origin !== 'null') {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+} catch (e) {}
+</script>
+</body>
+</html>
