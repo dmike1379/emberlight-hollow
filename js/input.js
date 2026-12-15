@@ -6,14 +6,17 @@
   var EH = G.EH = G.EH || {};
 
   EH.createInput = function (canvas, ui) {
+    var C = EH.C;
     var keys = {};
     var edges = {};                 // one-shot presses since last collect()
     var held = { action: false, sprint: false };
     var cam = { yaw: 0, pitch: 0.42, dist: 8.5 };
+    // v3: dragging right turns the view right (like Roblox mobile and most PC games).
+    // yaw grows = view turns right, so a right drag adds to yaw. "Invert look" flips left/right only.
+    var lookSign = 1;
     var joy = { id: null, x0: 0, y0: 0, dx: 0, dy: 0 };
     var look = { id: null, x: 0, y: 0 };
     var mouse = { down: false, x: 0, y: 0, moved: 0, t: 0 };
-    var pinch = {};
     var enabled = true;
     var listeners = {};
     var touchUsed = false;
@@ -33,28 +36,55 @@
       if (c === 'KeyC') fire('craft');
       if (c === 'KeyM') fire('map');
       if (c === 'KeyJ') fire('journal');
+      if (c === 'KeyB' || c === 'KeyI') fire('sack');
+      if (c === 'Equal' || c === 'NumpadAdd') zoomBy(0.7);
+      if (c === 'Minus' || c === 'NumpadSubtract') zoomBy(1 / 0.7);
       if (c === 'Escape' || c === 'KeyP') fire('pause');
     });
     G.addEventListener('keyup', function (e) {
       keys[e.code] = false;
       if (e.code === 'KeyE' || e.code === 'Space') held.action = !!(keys.KeyE || keys.Space);
     });
-    G.addEventListener('blur', function () { keys = {}; held.action = false; held.sprint = false; joy.id = null; look.id = null; ui.joystick(false); });
+    G.addEventListener('blur', function () { keys = {}; held.action = false; held.sprint = false; joy.id = null; look.id = null; touches = {}; pin.a = pin.b = null; ui.joystick(false); });
 
     // ---------- pointer on the 3D view ----------
     canvas.style.touchAction = 'none';
     canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    // ---------- zoom (v3) ----------
+    // cam.want is where the zoom is going; the renderer eases cam.dist toward it.
+    // 0.6 to 1.0 = first person (camera at the head), about 8 = behind you, 30 = high overhead.
+    cam.want = cam.dist;
+    function zoomBy(f) { cam.want = EH.clamp(cam.want * f, C.ZOOM_MIN, C.ZOOM_MAX); }
+    // Pinch rules, so pinch never fights the joystick or look-drag:
+    // 1. two fingers that land within 300 ms of each other (before the first one moved) are a pinch;
+    // 2. a second finger on the right side while looking turns the look-drag into a pinch.
+    var touches = {};
+    var pin = { a: null, b: null, d: 0 };
+    function startPinch(a, b) {
+      if (joy.id === a || joy.id === b) { joy.id = null; joy.dx = joy.dy = 0; ui.joystick(false); }
+      if (look.id === a || look.id === b) look.id = null;
+      pin.a = a; pin.b = b; pin.d = Math.hypot(touches[a].x - touches[b].x, touches[a].y - touches[b].y);
+    }
     canvas.addEventListener('pointerdown', function (e) {
       if (!enabled) return;
       if (e.pointerType === 'touch') {
         touchUsed = true; ui.setTouch(true);
-        var w = G.innerWidth;
-        pinch[e.pointerId] = { x: e.clientX, y: e.clientY };
-        if (e.clientX < w * 0.45 && joy.id === null) {
-          joy.id = e.pointerId; joy.x0 = e.clientX; joy.y0 = e.clientY; joy.dx = 0; joy.dy = 0;
-          ui.joystick(true, joy.x0, joy.y0, 0, 0);
-        } else if (look.id === null) {
-          look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY;
+        var w = G.innerWidth, now = performance.now();
+        // other fingers that are not walking (the joystick finger never joins a pinch once it has moved)
+        var others = Object.keys(touches).filter(function (k) { var t = touches[k]; return +k !== joy.id || (now - t.t0 < 300 && Math.hypot(t.x - t.x0, t.y - t.y0) < 12); });
+        touches[e.pointerId] = { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t0: now };
+        if (pin.a === null && others.length === 1) {
+          var o = touches[others[0]], oid = +others[0];
+          var fresh = now - o.t0 < 300 && Math.hypot(o.x - o.x0, o.y - o.y0) < 12;
+          if (fresh || (oid === look.id && e.clientX >= w * 0.45)) { startPinch(oid, e.pointerId); }
+        }
+        if (pin.a === null || (pin.a !== e.pointerId && pin.b !== e.pointerId)) {
+          if (e.clientX < w * 0.45 && joy.id === null) {
+            joy.id = e.pointerId; joy.x0 = e.clientX; joy.y0 = e.clientY; joy.dx = 0; joy.dy = 0;
+            ui.joystick(true, joy.x0, joy.y0, 0, 0);
+          } else if (look.id === null && e.clientX >= w * 0.45) {
+            look.id = e.pointerId; look.x = e.clientX; look.y = e.clientY;
+          }
         }
       } else {
         mouse.down = true; mouse.x = e.clientX; mouse.y = e.clientY; mouse.moved = 0; mouse.t = performance.now();
@@ -66,15 +96,13 @@
     canvas.addEventListener('pointermove', function (e) {
       if (!enabled) return;
       if (e.pointerType === 'touch') {
-        var keysP = Object.keys(pinch);
-        if (pinch[e.pointerId]) {
-          if (keysP.length === 2 && joy.id === null) {
-            var other = pinch[keysP[0] == e.pointerId ? keysP[1] : keysP[0]];
-            var d0 = Math.hypot(pinch[e.pointerId].x - other.x, pinch[e.pointerId].y - other.y);
-            var d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
-            cam.dist = EH.clamp(cam.dist - (d1 - d0) * 0.03, 4, 15);
-          }
-          pinch[e.pointerId] = { x: e.clientX, y: e.clientY };
+        var t = touches[e.pointerId];
+        if (t) { t.x = e.clientX; t.y = e.clientY; }
+        if (pin.a !== null && (e.pointerId === pin.a || e.pointerId === pin.b) && touches[pin.a] && touches[pin.b]) {
+          var d1 = Math.hypot(touches[pin.a].x - touches[pin.b].x, touches[pin.a].y - touches[pin.b].y);
+          if (d1 > 10 && pin.d > 10) zoomBy(pin.d / d1);   // fingers apart = zoom in
+          pin.d = d1;
+          return;
         }
         if (e.pointerId === joy.id) {
           var dx = e.clientX - joy.x0, dy = e.clientY - joy.y0, d = Math.hypot(dx, dy), max = 55;
@@ -82,21 +110,22 @@
           joy.dx = dx / max; joy.dy = dy / max;
           ui.joystick(true, joy.x0, joy.y0, dx, dy);
         } else if (e.pointerId === look.id) {
-          cam.yaw -= (e.clientX - look.x) * 0.008;
+          cam.yaw += lookSign * (e.clientX - look.x) * 0.008;
           cam.pitch = EH.clamp(cam.pitch + (e.clientY - look.y) * 0.006, 0.08, 1.25);
           look.x = e.clientX; look.y = e.clientY;
         }
       } else if (mouse.down) {
         var mx = e.clientX - mouse.x, my = e.clientY - mouse.y;
         mouse.moved += Math.abs(mx) + Math.abs(my);
-        cam.yaw -= mx * 0.006;
+        cam.yaw += lookSign * mx * 0.006;
         cam.pitch = EH.clamp(cam.pitch + my * 0.005, 0.08, 1.25);
         mouse.x = e.clientX; mouse.y = e.clientY;
       }
     });
     function end(e) {
       if (e.pointerType === 'touch') {
-        delete pinch[e.pointerId];
+        delete touches[e.pointerId];
+        if (e.pointerId === pin.a || e.pointerId === pin.b) { pin.a = pin.b = null; }
         if (e.pointerId === joy.id) { joy.id = null; joy.dx = joy.dy = 0; ui.joystick(false); }
         if (e.pointerId === look.id) look.id = null;
       } else if (mouse.down) {
@@ -106,7 +135,7 @@
     }
     canvas.addEventListener('pointerup', end);
     canvas.addEventListener('pointercancel', end);
-    canvas.addEventListener('wheel', function (e) { cam.dist = EH.clamp(cam.dist + e.deltaY * 0.01, 4, 15); e.preventDefault(); }, { passive: false });
+    canvas.addEventListener('wheel', function (e) { zoomBy(Math.exp(EH.clamp(e.deltaY, -200, 200) * 0.0015)); e.preventDefault(); }, { passive: false });
 
     // ---------- on-screen buttons ----------
     function bindButton(el) {
@@ -115,7 +144,9 @@
         e.preventDefault(); e.stopPropagation();
         if (act === 'action') { held.action = true; edges.action = true; }
         else if (act === 'sprint') { held.sprint = !held.sprint; el.classList.toggle('on', held.sprint); }
-        else if (act === 'craft' || act === 'map' || act === 'journal' || act === 'pause') fire(act);
+        else if (act === 'zoomIn') zoomBy(0.7);
+        else if (act === 'zoomOut') zoomBy(1 / 0.7);
+        else if (act === 'craft' || act === 'map' || act === 'journal' || act === 'pause' || act === 'sack') fire(act);
         else edges[act] = true;
         el.classList.add('pressed');
       });
@@ -126,6 +157,9 @@
 
     return {
       cam: cam,
+      setInvert: function (v) { lookSign = v ? -1 : 1; },
+      setZoom: function (d) { cam.want = cam.dist = EH.clamp(d, C.ZOOM_MIN, C.ZOOM_MAX); },
+      zoomBy: zoomBy,
       on: on,
       setEnabled: function (v) { enabled = v; if (!v) { held.action = false; joy.id = null; joy.dx = joy.dy = 0; look.id = null; ui.joystick(false); mouse.down = false; } },
       isTouch: function () { return touchUsed; },

@@ -13,7 +13,8 @@
 
   var state = null, renderer = null, input = null;
   var playing = false, paused = false, saveTimer = 30, koShown = false, ended = false;
-  var pendingCraft = null, pendingStore = null;
+  var pending = null;   // intents from menus (craft, store, drop, take, trade), applied next frame
+  function queue(o) { pending = pending || {}; for (var k in o) pending[k] = o[k]; }
 
   // ---------- engine check ----------
   if (typeof BABYLON === 'undefined') {
@@ -74,6 +75,7 @@
     });
   });
   $('lookBtn').addEventListener('click', function () {
+    EH.extraColors = state.unlocks.map(function (u) { return EH.UNLOCK_COLORS[u]; });
     ui.close(); pause();
     var p = state.player;
     editor.open(p.avatar, p.name, 'edit', {
@@ -121,20 +123,21 @@
       input = EH.createInput(canvas, ui);
       input.on('craft', function () { if (editor.isOpen()) return; if (playing && !ui.isOpen()) openCraft(); else if (ui.openName() === 'craftPanel') ui.close(); });
       input.on('map', function () { if (editor.isOpen()) return; if (playing && !ui.isOpen()) openMap(); else if (ui.openName() === 'mapPanel') ui.close(); });
+      input.on('sack', function () { if (editor.isOpen()) return; if (playing && !ui.isOpen()) openSack(); else if (ui.openName() === 'sackPanel') ui.close(); });
       input.on('journal', function () { if (editor.isOpen()) return; if (playing && !ui.isOpen()) { pause(); ui.openJournal(state, resume); } else if (ui.openName() === 'journalPanel') ui.close(); });
       input.on('pause', function () {
         if (!playing || editor.isOpen()) return;
         if (ui.isOpen()) ui.close(); else { pause(); ui.open('pausePanel', resume); }
       });
     }
-    input.cam.yaw = 0; input.cam.pitch = 0.42; input.cam.dist = mobile ? 9.5 : 8.5;
+    input.cam.yaw = 0; input.cam.pitch = 0.42; input.setZoom(settings.zoom || (mobile ? 9.5 : 8.5));
     renderer.setCamera(input.cam);
     if (mobile || ('ontouchstart' in G && navigator.maxTouchPoints > 0)) ui.setTouch(true);
     ui.show('hud');
     playing = true; paused = false; ended = false; koShown = false; saveTimer = 30;
     input.setEnabled(true);
     setTimeout(function () { $('fade').style.opacity = 0; }, 150);
-    closeHint(); hintGap = 1.5; updatePauseLabels(); favoriteLabel(); checkRotate();
+    closeHint(); hintGap = 1.5; updatePauseLabels(); favoriteLabel(); checkRotate(); applySettings();
     if (isNew) {
       EH.save(state);
     } else {
@@ -158,8 +161,10 @@
   function resume() { paused = false; if (input) input.setEnabled(true); }
   function openCraft() {
     pause();
-    ui.openCraft(state, function (id) { pendingCraft = id; }, function (dir) { pendingStore = dir; }, resume);
+    ui.openCraft(state, function (id) { queue({ craft: id }); }, function (dir) { queue({ store: dir }); }, resume);
   }
+  function openSack() { if (!playing || ui.isOpen()) return; pause(); ui.openSack(state, queue, resume); }
+  function openTrade() { if (!playing || ui.isOpen()) return; pause(); ui.openTrade(state, function (id) { queue({ trade: id }); }, resume); }
   function openMap() { if (!playing || ui.isOpen()) return; pause(); ui.openMap(state, resume); }
 
   // ---------- events from the rules ----------
@@ -169,6 +174,7 @@
     var p = state.player;
     switch (e.type) {
       case 'toast': ui.toast(e.text, e.long); break;
+      case 'tired': ui.toast('Out of breath! Walk to rest.'); break;
       case 'lore':
         pause(); ui.openLore(e.text, e.idx, resume); break;
       case 'dusk':
@@ -203,7 +209,11 @@
         EH.save(state);
         finale();
         break;
-      case 'craft': ui.refreshCraft(state); break;
+      case 'craft': ui.refreshCraft(state); if (e.id === 'pack') renderer.setAvatar(state.player.avatar); break;
+      case 'openCraft': openCraft(); break;
+      case 'openSack': openSack(); break;
+      case 'openTrade': openTrade(); break;
+      case 'trade': ui.refreshCraft(state); EH.extraColors = state.unlocks.map(function (u) { return EH.UNLOCK_COLORS[u]; }); break;
     }
     // first-time guidance
     var f = state.flags;
@@ -274,6 +284,37 @@
     var b = document.querySelector('.tbtn[data-act="emote"]'); if (b && o) b.textContent = o.name;
   }
 
+  // ---------- device settings (v3): fire arrow on/off, flip look ----------
+  // Kept on this device (not in the game save), like the sound setting.
+  var SETTINGS_KEY = 'emberlight_settings';
+  var settings = (function () {
+    try { var o = JSON.parse((EH.storage() || { getItem: function () { return null; } }).getItem(SETTINGS_KEY) || '{}'); return { beacon: o.beacon !== false, invert: !!o.invert, zoom: typeof o.zoom === 'number' ? o.zoom : null }; }
+    catch (e) { return { beacon: true, invert: false, zoom: null }; }
+  })();
+  function saveSettings() { var ls = EH.storage(); if (ls) try { ls.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) { /* full */ } }
+  function applySettings() {
+    if (renderer) renderer.setBeacon(settings.beacon);
+    if (input) input.setInvert(settings.invert);
+    $('beaconBtn').textContent = 'Fire arrow: ' + (settings.beacon ? 'on' : 'off');
+    $('invertBtn').textContent = 'Flip look: ' + (settings.invert ? 'on' : 'off');
+    if (!settings.beacon) ui.fireArrow(null);
+  }
+  $('beaconBtn').addEventListener('click', function () { settings.beacon = !settings.beacon; saveSettings(); applySettings(); });
+  $('invertBtn').addEventListener('click', function () { settings.invert = !settings.invert; saveSettings(); applySettings(); });
+  // remember the zoom on this device (written at most once a second, only when it changed)
+  var zoomSaveT = 0;
+  function rememberZoom(dt) {
+    zoomSaveT -= dt;
+    if (zoomSaveT > 0 || !input) return;
+    zoomSaveT = 1;
+    var z = Math.round(input.cam.want * 10) / 10;
+    if (z !== settings.zoom) { settings.zoom = z; saveSettings(); }
+  }
+  function updateFireArrow() {
+    if (!settings.beacon || !renderer) { ui.fireArrow(null); return; }
+    ui.fireArrow(renderer.project(0, 8, 0));   // a point on the beacon, 8 m above the fire
+  }
+
   // ---------- loop ----------
   var lastAuto = 0;
   function frame() {
@@ -282,13 +323,13 @@
     var sim = playing && !paused && !ui.isOpen();
     if (state && sim) {
       var it = input.collect();
-      if (pendingCraft) { it.craft = pendingCraft; pendingCraft = null; }
-      if (pendingStore) { it.store = pendingStore; pendingStore = null; }
+      if (pending) { for (var pk in pending) it[pk] = pending[pk]; pending = null; }
       EH.step(state, it, dt);
-    } else if (state && (pendingCraft || pendingStore)) {
-      // crafting happens while the craft panel is open (time is paused)
-      EH.step(state, { craft: pendingCraft, store: pendingStore }, 0.0001);
-      pendingCraft = null; pendingStore = null;
+    } else if (state && pending) {
+      // menu actions happen while a panel is open (time is paused)
+      var pi = pending; pending = null;
+      EH.step(state, pi, 0.0001);
+      ui.refreshCraft(state);
     }
     if (state && state.events.length) {
       var evs = state.events.splice(0, state.events.length);
@@ -299,7 +340,7 @@
       finaleT += dt;
       // move the clock through dawn into morning over about 9 seconds
       if (state.t > 0.5 || state.t < 0.08) { state.t += dt * 0.012; if (state.t >= 1) state.t -= 1; }
-      input.cam.yaw += dt * 0.15; input.cam.pitch = Math.min(0.75, input.cam.pitch + dt * 0.05); input.cam.dist = Math.min(18, input.cam.dist + dt * 1.5);
+      input.cam.yaw += dt * 0.15; input.cam.pitch = Math.min(0.75, input.cam.pitch + dt * 0.05); input.cam.want = input.cam.dist = Math.max(input.cam.dist, Math.min(18, input.cam.dist + dt * 1.5));
       state.gloam.alpha = Math.max(0, state.gloam.alpha - dt * 0.5);
       if (finaleT > 6 && $('winPanel').classList.contains('hidden')) { audio.play('win'); ui.show('winPanel'); }
     }
@@ -310,6 +351,8 @@
       audio.update(state, dt, !sim);
       if (sim) {
         updateHints(dt);
+        updateFireArrow();
+        rememberZoom(dt);
         saveTimer -= dt;
         // skip autosave while the fire is out at night, so Continue never loads into a lost night
         if (saveTimer <= 0) { saveTimer = 30; if (!(state.camp.fuel <= 0 && EH.isNight(state))) EH.save(state); }
@@ -328,18 +371,26 @@
       state: function () { return state; },
       newGame: function (name) { EH.clearSave(); begin(EH.newState({ name: name || 'Tester', avatar: EH.randomAvatar(), seed: 4242 }), true); },
       editorOpen: function () { return editor.isOpen(); },
+      beacon: function () { return renderer.beaconInfo(); },
+      project: function (x, y, z) { return renderer.project(x, y, z); },
+      fireEdge: function () { var a = $('fireEdge'); return a.classList.contains('hidden') ? null : { x: parseFloat(a.style.left), y: parseFloat(a.style.top) }; },
+      settings: function () { return settings; },
+      faceFire: function (toward) { var p = state.player; input.cam.yaw = Math.atan2(p.x, p.z) + (toward ? 0 : Math.PI); input.cam.pitch = 0.3; },
       hint: function () { return hint ? { id: hint.hint.id, lines: EH.hintText(hint.hint, state, isTouch()) } : null; },
       setDay: function (d) { state.day = d; },
-      giveGear: function () { var t = state.player.tools; t.cloak = t.pack = t.sling = t.axe = true; },
-      camFront: function () { input.cam.yaw = state.player.yaw; input.cam.pitch = 0.25; input.cam.dist = 4; },
-      camBack: function () { input.cam.yaw = state.player.yaw + Math.PI; input.cam.pitch = 0.3; input.cam.dist = 4; },
+      giveGear: function (lvl) { var t = state.player.tools; t.cloak = t.sling = true; t.axe = t.pack = lvl || 2; },
+      setTools: function (o) { for (var k in o) state.player.tools[k] = o[k]; if (o.bench) state.camp.bench = o.bench; },
+      camFront: function () { input.cam.yaw = state.player.yaw; input.cam.pitch = 0.25; input.setZoom(4); },
+      camBack: function () { input.cam.yaw = state.player.yaw + Math.PI; input.cam.pitch = 0.3; input.setZoom(4); },
       setT: function (t) { state.t = t; },
       toNight: function (n) { state.night = (n || 2) - 1; state.t = C.DUSK_END - 0.0002; },
       give: function () { ['wood', 'stone', 'fur', 'pelt'].forEach(function (k) { state.player.inv[k] = 10; }); },
       gloamNear: function () { var g = state.gloam, p = state.player; g.active = true; g.state = 'stalk'; g.alpha = 1; var y = input.cam.yaw; g.x = p.x - Math.sin(y) * 7; g.z = p.z - Math.cos(y) * 7; g.timer = 0; },
       move: function (x, z) { state.player.x = x; state.player.z = z; },
+      faceTo: function (x, z) { var p = state.player; input.cam.yaw = Math.atan2(p.x - x, p.z - z); input.cam.pitch = 0.3; },
       fps: function () { return renderer ? renderer.engine.getFps() : 0; },
-      cam: function () { return input ? { yaw: input.cam.yaw, pitch: input.cam.pitch } : null; },
+      cam: function () { return input ? { yaw: input.cam.yaw, pitch: input.cam.pitch, dist: input.cam.dist, want: input.cam.want, fp: renderer.firstPerson() } : null; },
+      zoom: function (d) { input.setZoom(d); },
       audioState: function () { return audio.ctxState(); },
       fireOut: function () { state.camp.fuel = 0; state.camp.outTimer = C.FIRE_OUT_GRACE - 1; },
       toFinalDawn: function () { state.night = C.NIGHTS_TO_WIN; state.t = C.NIGHT_END - 0.0003; state.camp.fuel = 80; state.player.x = 0; state.player.z = 3; },

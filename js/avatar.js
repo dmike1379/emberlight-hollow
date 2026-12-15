@@ -234,11 +234,18 @@
     var slingPouch = group([box(0.12, 0.14, 0.06, LEATHER, [-0.3, 0.74, 0.12]), cyl(0.18, 0.02, 0.02, 4, LEATHER, [-0.3, 0.6, 0.12])], body, 'sling');
     var hipLantern = B.MeshBuilder.CreatePolyhedron('hl', { type: 2, size: 0.07 }, scene);
     hipLantern.material = glowMat; hipLantern.parent = body; hipLantern.position = new V3(0.32, 0.72, 0.1); meshes.push(hipLantern);
-    var toolAxe = group([cyl(0.8, 0.05, 0.06, 5, [0.45, 0.3, 0.17], [0, 0.1, 0.15], [Math.PI / 2, 0, 0]), box(0.05, 0.22, 0.18, [0.6, 0.62, 0.64], [0, 0.18, 0.48])], handTool, 'axe');
-    var toolSpear = group([cyl(1.8, 0.05, 0.06, 5, [0.45, 0.3, 0.17], [0, 0, 0.3], [Math.PI / 2, 0, 0]), cone(0.3, 0.12, 4, [0.55, 0.55, 0.58], [0, 0, 1.33], [Math.PI / 2, 0, 0])], handTool, 'spear');
+    // v3 tool tiers: power 1 stone grey, 2 iron blue, 3 gold; the head grows with each tier
+    var TIER_COL = [null, [0.6, 0.62, 0.64], [0.45, 0.58, 0.72], [0.95, 0.75, 0.25]];
+    var toolAxes = [null], toolSpears = [null];
+    for (var ti = 1; ti <= 3; ti++) {
+      var hs = 0.8 + ti * 0.2;
+      toolAxes.push(group([cyl(0.8 + ti * 0.05, 0.05, 0.06, 5, [0.45, 0.3, 0.17], [0, 0.1, 0.15], [Math.PI / 2, 0, 0]), box(0.05 * hs, 0.22 * hs, 0.18 * hs, TIER_COL[ti], [0, 0.18, 0.48 + ti * 0.02])], handTool, 'axe' + ti));
+      toolSpears.push(group([cyl(1.8, 0.05, 0.06, 5, [0.45, 0.3, 0.17], [0, 0, 0.3], [Math.PI / 2, 0, 0]), cone(0.3 * hs, 0.12 * hs, 4, TIER_COL[ti], [0, 0, 1.33 + ti * 0.04], [Math.PI / 2, 0, 0])], handTool, 'spear' + ti));
+    }
+    var toolAxe = toolAxes[1], toolSpear = toolSpears[1];
     var toolTorch = group([cyl(0.7, 0.06, 0.05, 5, [0.4, 0.27, 0.15], [0, 0.2, 0]), cyl(0.18, 0.12, 0.09, 6, [0.3, 0.2, 0.15], [0, 0.55, 0])], handTool, 'torch');
     toolTorch.rotation.x = -1.2;
-    [cloak, furPack, slingPouch, hipLantern, toolAxe, toolSpear, toolTorch].forEach(function (m) { m.setEnabled(false); });
+    [cloak, furPack, slingPouch, hipLantern, toolTorch].concat(toolAxes.slice(1), toolSpears.slice(1)).forEach(function (m) { m.setEnabled(false); });
     if (o.shadowGen) meshes.forEach(function (m) { if (m !== hipLantern) o.shadowGen.addShadowCaster(m); });
 
     var walk = 0, swing = 0, emT = 0, emName = null, gearKey = '';
@@ -249,9 +256,14 @@
         var k = [tools.cloak, tools.pack, tools.sling, tools.lantern, tools.axe, tools.spear, torchOn].join();
         if (k === gearKey) return; gearKey = k;
         cloak.setEnabled(!!tools.cloak); furPack.setEnabled(!!tools.pack); slingPouch.setEnabled(!!tools.sling); hipLantern.setEnabled(!!tools.lantern);
+        // the sack grows with its tier (Small, Big, Huge)
+        var sk = [0, 0.75, 1.0, 1.35][Math.min(3, +tools.pack || 0)] || 0.75;
+        furPack.scaling.set(sk, sk, sk);
         toolTorch.setEnabled(!!torchOn);
-        toolSpear.setEnabled(!torchOn && !!tools.spear);
-        toolAxe.setEnabled(!torchOn && !tools.spear && !!tools.axe);
+        for (var t = 1; t <= 3; t++) {
+          toolSpears[t].setEnabled(!torchOn && +tools.spear === t);
+          toolAxes[t].setEnabled(!torchOn && !tools.spear && +tools.axe === t);
+        }
       },
       swing: function () { swing = 0.3; },
       emote: function (name, t) { emName = name; emT = t || 2.4; },

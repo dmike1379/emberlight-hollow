@@ -75,7 +75,9 @@
       TABS[tab][1].forEach(function (key) {
         var d = EH.AVATAR[key];
         h += '<div class="optgroup"><div class="lbl">' + d.label + '</div><div class="chips">';
-        if (d.colors) d.colors.forEach(function (c) { h += '<div class="csw' + (av[key] === c ? ' sel' : '') + '" style="background:' + c + '" data-k="' + key + '" data-v="' + c + '"></div>'; });
+        // colors won from Bramble (v3) show on clothes and gear
+        var extra = ['hatColor', 'outfitColor', 'packColor', 'scarfColor', 'bootsColor'].indexOf(key) >= 0 ? (EH.extraColors || []) : [];
+        if (d.colors) d.colors.concat(extra).forEach(function (c) { h += '<div class="csw' + (av[key] === c ? ' sel' : '') + '" style="background:' + c + '" data-k="' + key + '" data-v="' + c + '"></div>'; });
         else d.options.forEach(function (o) { h += '<button class="opt' + (av[key] === o.id ? ' sel' : '') + '" data-k="' + key + '" data-v="' + o.id + '">' + o.name + '</button>'; });
         h += '</div></div>';
       });

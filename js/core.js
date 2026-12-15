@@ -20,6 +20,9 @@
     START_T: 0.06,
     NIGHTS_TO_WIN: 10,
     WALK: 4.2, SPRINT: 6.6,
+    // stamina (v3): about 5 s of sprint, back to full in about 2.5 s; when empty, rest to 30 first
+    ZOOM_MIN: 0.6, ZOOM_FP: 1.0, ZOOM_MAX: 30, SLOT: 10, BENCH_REACH: 3.5, BOX_REACH: 3.2, TRADER_REACH: 4.5, MAX_DROPS: 120, SILVER_CHANCE: 0.2,
+    STAMINA_DRAIN: 20, STAMINA_FILL: 40, STAMINA_RESUME: 30,
     CAP: 40, CAP_PACK: 80,
     FUEL_PER_WOOD: 10,
     FUEL_BASE_MAX: 100, FUEL_RING_BONUS: 60,
@@ -33,22 +36,83 @@
   EH.ITEMS = {
     wood: 'Wood', stone: 'Stone', berries: 'Berries', mushroom: 'Mushroom',
     redcap: 'Red Mushroom', meat: 'Raw Meat', cooked: 'Cooked Meat',
-    fur: 'Fur', pelt: 'Pelt', shards: 'Sun Shard'
+    fur: 'Fur', pelt: 'Wolf Pelt', silver: 'Silver Pelt', iron: 'Iron Bit', blade: 'Shiny Blade', strap: 'Strong Strap', shards: 'Sun Shard'
   };
-  EH.ITEM_KEYS = ['wood', 'stone', 'berries', 'mushroom', 'redcap', 'meat', 'cooked', 'fur', 'pelt', 'shards'];
+  EH.ITEM_KEYS = ['wood', 'stone', 'berries', 'mushroom', 'redcap', 'meat', 'cooked', 'fur', 'pelt', 'silver', 'iron', 'blade', 'strap', 'shards'];
 
-  // id, name, cost, kind (tool | camp | torch | lantern), needsFire, description
+  // id, name, cost, kind (tool | tier | camp | torch | lantern), description. Everything but the torch is made at the bench.
+  // v3 tool tiers. Level 0 = none. Each step is crafted in order. Steps 2 and 3 are made at the fire.
+  // Costs aim for tier 2 around night 2-3 and tier 3 around night 5-6 (estimate, not play-tested).
+  // Iron Bits come from treasure chests and Sun Shard chests.
+  EH.TIERS = {
+    axe: [
+      { name: 'Old Axe', cost: { wood: 3, stone: 2 }, desc: 'Chop faster. Cuts small trees.' },
+      { name: 'Good Axe', cost: { wood: 8, stone: 6, pelt: 1 }, desc: 'Chops faster. Cuts big trees too.' },
+      { name: 'Strong Axe', cost: { wood: 12, stone: 8, blade: 1 }, desc: 'Chops the fastest. Cuts giant trees!' }
+    ],
+    spear: [
+      { name: 'Spear', cost: { wood: 4, stone: 2 }, desc: 'The best way to fight wolves.' },
+      { name: 'Sharp Spear', cost: { wood: 6, stone: 6, pelt: 1 }, desc: 'Hits wolves harder.' },
+      { name: 'Hero Spear', cost: { wood: 10, stone: 6, pelt: 1, blade: 1 }, desc: 'The strongest spear of all!' }
+    ],
+    pack: [
+      { name: 'Small Sack', cost: {}, desc: 'You start with this one.' },
+      { name: 'Big Sack', cost: { fur: 5, wood: 4 }, desc: 'Carry more on each trip.' },
+      { name: 'Huge Sack', cost: { fur: 6, strap: 1, iron: 1 }, desc: 'Carry lots and lots on each trip!' }
+    ],
+    bench: [
+      { name: 'Work Bench', cost: {}, desc: 'You start with this one.' },
+      { name: 'Good Bench', cost: { wood: 10, stone: 6 }, desc: 'Lets you make Power 2 tools.' },
+      { name: 'Best Bench', cost: { wood: 16, stone: 10, iron: 2 }, desc: 'Lets you make Power 3 tools.' }
+    ]
+  };
+  // where things are at camp (v3)
+  EH.BENCH = { x: 3.4, z: 3.2 };
+  EH.BOX = { x: 3.2, z: -2.6 };
+  // Bramble the trader's cards (v3). Fair trades only, no money.
+  EH.TRADES = [
+    { id: 'stew', give: { fur: 2 }, get: { cooked: 3 }, text: 'Warm stew to fill you up.' },
+    { id: 'oil', give: { fur: 1, wood: 2 }, get: { torches: 2 }, text: 'Lantern oil. Makes 2 torches.' },
+    { id: 'iron', give: { pelt: 1 }, get: { iron: 1 }, text: 'An Iron Bit for the Best Bench.' },
+    { id: 'blade', give: { pelt: 2, iron: 1 }, get: { blade: 1 }, text: 'A Shiny Blade for top tools.' },
+    { id: 'silverblade', give: { silver: 1 }, get: { blade: 1 }, text: 'A Silver Pelt is worth a Blade!' },
+    { id: 'strap', give: { fur: 4, pelt: 1 }, get: { strap: 1 }, text: 'A Strong Strap for the Huge Sack.' },
+    { id: 'gold', give: { silver: 1, iron: 2 }, get: { unlock: 'gold' }, text: 'Gold color for your look!' },
+    { id: 'moon', give: { fur: 6 }, get: { unlock: 'moon' }, text: 'Moon Silver color for your look!' }
+  ];
+  EH.UNLOCK_COLORS = { gold: '#ffc93c', moon: '#dfe8f5' };
+  EH.TIER_POWER = { axe: [1, 2, 3, 4], spear: [7, 22, 30, 40], bench: [0, 1, 2, 3] };   // chop hits / weapon damage by level
+  EH.SACK_CAP = [40, 40, 70, 110];                                  // bag size by sack level
+  // what a recipe row shows right now (tier rows show the next step, or the top step when done)
+  EH.recipeView = function (s, r) {
+    if (r.kind !== 'tier') return r;
+    var list = EH.TIERS[r.id], lvl = s.player.tools[r.id] || 0, max = list.length;
+    var step = Math.min(lvl, max - 1), t = list[step];
+    var lv = r.id === 'bench' ? (s.camp.bench || 1) : lvl;
+    step = Math.min(lv, max - 1); t = list[step];
+    return { id: r.id, kind: 'tier', name: t.name, cost: t.cost, desc: t.desc, bench: r.id === 'bench' ? 1 : step + 1, level: lv, next: step + 1, max: max };
+  };
+  // tree size class (v3): 0 small (any axe or hands), 1 big (Good Axe), 2 giant (Strong Axe)
+  EH.treeClass = function (t) { return t.s >= 1.5 ? 2 : (t.s >= 1.3 ? 1 : 0); };
+  EH.treeHp = function (t) { return [4, 6, 8][EH.treeClass(t)]; };
+  EH.treeWood = function (t) { return [3, 5, 7][EH.treeClass(t)]; };
+  // Bramble's cart: a clearing 30 m from camp, picked from the seed (v3)
+  EH.traderSpot = function (seed) {
+    var a = (EH.rng ? EH.rng(seed ^ 0x5eed)() : 0.3) * 6.283;
+    return { x: Math.cos(a) * 30, z: Math.sin(a) * 30 };
+  };
+  EH.toolName = function (id, lvl) { var t = EH.TIERS[id]; return t && lvl > 0 ? t[Math.min(lvl, t.length) - 1].name : null; };
   EH.RECIPES = [
-    { id: 'axe', name: 'Stone Axe', cost: { wood: 3, stone: 2 }, kind: 'tool', desc: 'Chop trees faster. Hit harder.' },
-    { id: 'spear', name: 'Spear', cost: { wood: 4, stone: 2 }, kind: 'tool', desc: 'The best way to fight wolves.' },
+    { id: 'axe', kind: 'tier' },
+    { id: 'spear', kind: 'tier' },
+    { id: 'pack', kind: 'tier' },
+    { id: 'bench', kind: 'tier' },
     { id: 'sling', name: 'Sling', cost: { wood: 2, fur: 2 }, kind: 'tool', desc: 'Throw stones from far away.' },
     { id: 'torch', name: 'Torch', cost: { wood: 2, fur: 1 }, kind: 'torch', desc: 'Light for the dark. The Gloam stays back.' },
     { id: 'cloak', name: 'Pelt Cloak', cost: { pelt: 3 }, kind: 'tool', desc: 'Keeps you warm at night.' },
-    { id: 'pack', name: 'Fur Pack', cost: { fur: 4 }, kind: 'tool', desc: 'Carry twice as many things.' },
-    { id: 'ring', name: 'Stone Ring', cost: { stone: 8 }, kind: 'camp', needsFire: true, max: 2, desc: 'Makes the fire hold more wood.' },
-    { id: 'posts', name: 'Lantern Posts', cost: { wood: 10, stone: 4 }, kind: 'camp', needsFire: true, max: 2, desc: 'Makes the safe ring bigger.' },
-    { id: 'chest', name: 'Camp Chest', cost: { wood: 12 }, kind: 'camp', needsFire: true, max: 1, desc: 'Keep things safe at camp.' },
-    { id: 'lantern', name: 'Dawn Lantern', cost: { shards: 5, wood: 3 }, kind: 'lantern', needsFire: true, desc: 'Made from 5 Sun Shards. Put it by the fire.' }
+    { id: 'ring', name: 'Stone Ring', cost: { stone: 8 }, kind: 'camp', max: 2, desc: 'Makes the fire hold more wood.' },
+    { id: 'posts', name: 'Lantern Posts', cost: { wood: 10, stone: 4 }, kind: 'camp', max: 2, desc: 'Makes the safe ring bigger.' },
+    { id: 'lantern', name: 'Dawn Lantern', cost: { shards: 5, wood: 3 }, kind: 'lantern', desc: 'Made from 5 Sun Shards. Put it by the fire.' }
   ];
 
   EH.KEEPSAKES = ['Brass Compass', 'Carved Owl', 'Blue Marble', 'Tin Whistle', 'Silver Button', 'Painted Pebble',
@@ -201,6 +265,9 @@
       chests: [], shardChests: [], stones: [], keepsakes: [], dens: []
     };
     var i, p, a, r;
+    // Bramble's clearing (v3): reserved first, from its own random stream so the rest of the forest keeps its shape
+    w.trader = EH.traderSpot(seed);
+    taken.push({ x: w.trader.x, z: w.trader.z, s: 7 });
     // fixed specials first so they get good spots
     var shardBase = rng() * Math.PI * 2;
     for (i = 0; i < 5; i++) {
@@ -260,7 +327,8 @@
       var rr = Math.sqrt(p.x * p.x + p.z * p.z);
       var roll = rng();
       var type = roll < 0.55 ? 0 : (roll < 0.8 ? 1 : 2);
-      w.trees.push({ x: p.x, z: p.z, type: type, s: 0.8 + rng() * 0.6 + (rr > 60 ? 0.2 : 0), yaw: rng() * 6.28, hp: 4, down: 0 });
+      var ts = 0.8 + rng() * 0.6 + (rr > 60 ? 0.2 : 0);
+      w.trees.push({ x: p.x, z: p.z, type: type, s: ts, yaw: rng() * 6.28, hp: EH.treeHp({ s: ts }), down: 0 });
     }
     return w;
   };
@@ -306,12 +374,13 @@
         color: (opts.avatar && opts.avatar.outfitColor) || opts.color || '#d9534f',
         emote: null, emoteT: 0,
         x: 0, z: 5, yaw: Math.PI, speed: 0,
-        hp: 100, food: 90, warm: 100,
-        inv: inv, tools: { axe: false, spear: false, sling: false, cloak: false, pack: false, lantern: false },
+        hp: 100, food: 90, warm: 100, stamina: 100, tired: false,
+        inv: inv, tools: { axe: 0, spear: 0, sling: false, cloak: false, pack: 1, lantern: false },
         torches: 0, torch: 0,
         atkCd: 0, ko: 0, still: 0, hidden: false, sick: 0, hurt: 0
       },
-      camp: { fuel: 60, ring: 0, posts: 0, chest: false, store: store, lanternPlaced: false, outTimer: 0 },
+      camp: { fuel: 60, ring: 0, posts: 0, chest: true, bench: 1, store: store, lanternPlaced: false, outTimer: 0 },
+      drops: [], nextDrop: 1, unlocks: [],
       world: world,
       bunnies: an.bunnies,
       wolves: an.wolves,
@@ -339,6 +408,17 @@
       var s = JSON.parse(text);
       if (!s || s.version !== C.SAVE_VERSION || !s.player || !s.world) return null;
       s.player.avatar = EH.normalizeAvatar(s.player.avatar, s.player.color);
+      if (typeof s.player.stamina !== 'number') { s.player.stamina = 100; s.player.tired = false; }
+      // v1/v2 saves: tools were true/false. Old Fur Pack (80 bag) becomes Big Sack.
+      var tl = s.player.tools;
+      tl.axe = tl.axe === true ? 1 : (tl.axe || 0);
+      tl.spear = tl.spear === true ? 1 : (tl.spear || 0);
+      tl.pack = tl.pack === true ? 2 : (tl.pack || 1);
+      EH.ITEM_KEYS.forEach(function (k) { if (s.player.inv[k] == null) s.player.inv[k] = 0; if (s.camp.store[k] == null) s.camp.store[k] = 0; });
+      s.camp.chest = true; if (!s.camp.bench) s.camp.bench = 1;
+      if (!s.drops) { s.drops = []; s.nextDrop = 1; } if (!s.unlocks) s.unlocks = [];
+      if (!s.world.trader) s.world.trader = EH.traderSpot(s.seed);
+      if (!s.flags) s.flags = {};
       s.events = [];
       return s;
     } catch (e) { return null; }

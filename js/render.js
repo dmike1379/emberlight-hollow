@@ -15,6 +15,8 @@
     engine.setHardwareScalingLevel(mobile ? Math.max(1, 1 / Math.min(dpr, 1.5)) : 1 / Math.min(dpr, 1.5));
     var scene = new B.Scene(engine);
     scene.skipPointerMovePicking = true;
+    // v3: our own input.js reads touches; Babylon's scene input is not needed (it warned on 2-finger pinch)
+    if (scene.detachControl) scene.detachControl();
     scene.clearColor = new C4(0.6, 0.7, 0.72, 1);
     scene.ambientColor = new C3(0, 0, 0);
     scene.fogMode = B.Scene.FOGMODE_EXP2;
@@ -319,6 +321,64 @@
     var postSet = thinSet(postMesh, postItems, function () { return HIDE; }), lampSet = thinSet(postLamp, postItems, function () { return HIDE; });
     var campChest = merge([box(1.2, 0.6, 0.75, [0.5, 0.33, 0.17], [0, 0.3, 0]), box(1.24, 0.25, 0.79, [0.55, 0.36, 0.19], [0, 0.72, 0]), box(1.26, 0.06, 0.81, [0.65, 0.55, 0.3], [0, 0.6, 0])], 'campchest');
     campChest.position = new V3(3.2, hAt(3.2, -2.6), -2.6); campChest.rotation.y = -0.6; campChest.setEnabled(false);
+    // ---------- work bench (v3): grows with its tier ----------
+    var benchMeshes = [null];
+    for (var bt = 1; bt <= 3; bt++) {
+      var bw = 1.6 + bt * 0.3, topCol = [[0.5, 0.34, 0.18], [0.55, 0.38, 0.2], [0.62, 0.44, 0.22]][bt - 1];
+      var bparts = [box(bw, 0.14, 0.8, topCol, [0, 0.82, 0]),
+        box(0.12, 0.8, 0.12, [0.34, 0.22, 0.12], [-bw / 2 + 0.12, 0.4, -0.3]), box(0.12, 0.8, 0.12, [0.34, 0.22, 0.12], [bw / 2 - 0.12, 0.4, -0.3]),
+        box(0.12, 0.8, 0.12, [0.34, 0.22, 0.12], [-bw / 2 + 0.12, 0.4, 0.3]), box(0.12, 0.8, 0.12, [0.34, 0.22, 0.12], [bw / 2 - 0.12, 0.4, 0.3]),
+        box(0.5, 0.08, 0.06, [0.6, 0.62, 0.64], [-0.3, 0.93, 0.1], [0, 0.4, 0])];
+      if (bt >= 2) bparts.push(box(bw, 0.1, 0.1, [0.45, 0.58, 0.72], [0, 0.4, -0.3]), ball(0.3, 0, [0.55, 0.55, 0.58], [bw / 2 - 0.3, 1.02, 0]));
+      if (bt >= 3) bparts.push(box(0.4, 0.5, 0.5, [0.35, 0.34, 0.33], [-bw / 2 - 0.3, 0.25, 0]), box(0.3, 0.06, 0.3, [0.95, 0.75, 0.25], [0.3, 0.92, -0.1]));
+      var bm = merge(bparts, 'bench' + bt);
+      bm.position = new V3(EH.BENCH.x, hAt(EH.BENCH.x, EH.BENCH.z), EH.BENCH.z); bm.rotation.y = 0.9;
+      bm.receiveShadows = true; shadowGen.addShadowCaster(bm); bm.setEnabled(false);
+      benchMeshes.push(bm);
+    }
+
+    // ---------- things on the ground (v3): logs, lumps, bundles, meat ----------
+    var DROP_SHAPE = { wood: 0, stone: 1, iron: 1, blade: 1, shards: 1, fur: 2, pelt: 2, silver: 2, strap: 2, meat: 3, cooked: 3, berries: 3, mushroom: 3, redcap: 3 };
+    var dropMeshes = [
+      merge([cyl(1.1, 0.24, 0.26, 6, [0.42, 0.27, 0.15], [0, 0.14, -0.15], [0, 0, Math.PI / 2]), cyl(1.0, 0.22, 0.24, 6, [0.38, 0.25, 0.14], [0, 0.14, 0.15], [0, 0, Math.PI / 2]), cyl(1.0, 0.22, 0.24, 6, [0.4, 0.26, 0.15], [0, 0.34, 0], [0, 0, Math.PI / 2])], 'droplogs'),
+      merge([ball(0.32, 0, [0.55, 0.55, 0.58], [0, 0.12, 0]), ball(0.22, 0, [0.45, 0.58, 0.72], [0.2, 0.1, 0.1])], 'droplumps'),
+      merge([box(0.6, 0.12, 0.45, [0.82, 0.74, 0.6], [0, 0.06, 0]), box(0.5, 0.1, 0.4, [0.55, 0.55, 0.6], [0.05, 0.16, 0.02], [0, 0.4, 0])], 'dropbundles'),
+      merge([ball(0.3, 0, [0.85, 0.4, 0.4], [0, 0.12, 0], [1.3, 0.7, 1]), cyl(0.3, 0.06, 0.06, 5, [0.95, 0.92, 0.85], [0.2, 0.12, 0], [0, 0, Math.PI / 2])], 'dropmeat')
+    ];
+    var dropSlots = []; for (var dsi = 0; dsi < 64; dsi++) dropSlots.push(dsi);
+    var dropSets = dropMeshes.map(function (m) { m.receiveShadows = true; return thinSet(m, dropSlots, function () { return HIDE; }); });
+    var dropMark = B.MeshBuilder.CreateIcoSphere('dropmark', { radius: 0.09, subdivisions: 1 }, scene);
+    dropMark.material = emiMat('dropmarkmat', new C3(1, 0.85, 0.4));
+    var markSet = thinSet(dropMark, dropSlots, function () { return HIDE; });
+
+    // ---------- Bramble the trader (v3): a round traveler with a moss hat, a long scarf and a pelt cart ----------
+    var trader = new B.TransformNode('trader', scene);
+    var traderBody = merge([
+      ball(0.95, 1, [0.55, 0.42, 0.3], [0, 0.65, 0], [1, 1.05, 1]),                 // round coat
+      ball(0.6, 1, [0.85, 0.68, 0.52], [0, 1.35, 0]),                                // face
+      ball(0.12, 0, [0.15, 0.1, 0.08], [0.12, 1.42, 0.27]), ball(0.12, 0, [0.15, 0.1, 0.08], [-0.12, 1.42, 0.27]),
+      ball(0.14, 0, [0.85, 0.45, 0.4], [0, 1.32, 0.3]),                              // nose
+      cyl(0.12, 1.1, 1.15, 9, [0.3, 0.45, 0.22], [0, 1.6, 0]),                       // hat brim (moss)
+      cyl(0.55, 0.05, 0.62, 7, [0.28, 0.5, 0.25], [0, 1.92, 0]),                     // pointy moss hat
+      ball(0.16, 0, [0.95, 0.4, 0.6], [0.18, 1.75, 0.2]),                            // flower on the hat
+      cyl(0.18, 0.66, 0.7, 9, [0.85, 0.3, 0.25], [0, 1.08, 0]),                      // scarf
+      box(0.16, 0.6, 0.08, [0.85, 0.3, 0.25], [0.22, 0.8, 0.36], [0.2, 0, 0.1]),
+      ball(0.3, 0, [0.35, 0.25, 0.18], [0.25, 0.1, 0.1]), ball(0.3, 0, [0.35, 0.25, 0.18], [-0.25, 0.1, 0.1])
+    ], 'bramble');
+    traderBody.parent = trader;
+    var cart = merge([
+      box(1.6, 0.5, 1.0, [0.5, 0.33, 0.17], [1.6, 0.6, 0]), box(1.7, 0.08, 1.1, [0.6, 0.42, 0.22], [1.6, 0.86, 0]),
+      cyl(0.12, 0.7, 0.7, 10, [0.3, 0.2, 0.12], [1.6, 0.35, 0.58], [Math.PI / 2, 0, 0]), cyl(0.12, 0.7, 0.7, 10, [0.3, 0.2, 0.12], [1.6, 0.35, -0.58], [Math.PI / 2, 0, 0]),
+      box(0.6, 0.18, 0.5, [0.82, 0.74, 0.6], [1.3, 1.0, 0]), box(0.5, 0.16, 0.45, [0.55, 0.55, 0.6], [1.9, 1.0, 0.1]), box(0.5, 0.14, 0.4, [0.8, 0.82, 0.88], [1.6, 1.15, -0.1]),
+      cyl(1.6, 0.06, 0.06, 5, [0.3, 0.2, 0.12], [2.3, 1.3, 0]),
+      cyl(0.08, 2.6, 2.6, 8, [0.85, 0.55, 0.3], [1.6, 2.1, 0])                       // little awning
+    ], 'cart');
+    cart.parent = trader;
+    var cartLamp = B.MeshBuilder.CreateBox('cartlamp', { width: 0.22, height: 0.3, depth: 0.22 }, scene);
+    cartLamp.material = matEmber; cartLamp.parent = trader; cartLamp.position.set(2.3, 2.15, 0);
+    [traderBody, cart].forEach(function (m) { m.receiveShadows = true; shadowGen.addShadowCaster(m); });
+    var traderSpot = null;
+
     var lanternMesh = merge([cyl(1.0, 0.15, 0.25, 6, [0.3, 0.2, 0.12], [0, 0.5, 0]), cyl(0.1, 0.5, 0.5, 6, [0.5, 0.4, 0.2], [0, 1.05, 0]), cyl(0.1, 0.4, 0.5, 6, [0.5, 0.4, 0.2], [0, 1.7, 0])], 'lantern');
     lanternMesh.position = new V3(-1.9, hAt(-1.9, 1.4), 1.4); lanternMesh.setEnabled(false);
     var lanternCore = B.MeshBuilder.CreatePolyhedron('lcore', { type: 2, size: 0.22 }, scene);
@@ -561,7 +621,25 @@
         beams[k].setEnabled(hinted && !c.opened);
       });
       // camp upgrades
-      var key = s.camp.ring + '/' + s.camp.posts + '/' + s.camp.chest + '/' + s.camp.lanternPlaced;
+      // things on the ground
+      var dk = [0, 0, 0, 0], drops = s.drops || [];
+      for (i = 0; i < drops.length && i < 64 * 4; i++) {
+        var dd = drops[i], sh = DROP_SHAPE[dd.item] || 0;
+        if (dk[sh] >= 64) continue;
+        var dy = hAt(dd.x, dd.z), dsz = Math.min(1.5, 0.8 + dd.n * 0.05);
+        dropSets[sh].set(dk[sh], mat4(dd.x, dy, dd.z, dd.id * 1.7, dsz));
+        if (sh === 0) markSet.set(dk[0], HIDE);
+        dk[sh]++;
+      }
+      for (var sh2 = 0; sh2 < 4; sh2++) { for (var z2 = dk[sh2]; z2 < 64; z2++) dropSets[sh2].set(z2, HIDE); dropSets[sh2].flush(); }
+      for (i = 0; i < 64; i++) markSet.set(i, i < drops.length ? mat4(drops[i].x, hAt(drops[i].x, drops[i].z) + 0.9, drops[i].z, 0, 1) : HIDE);
+      markSet.flush();
+      if (!traderSpot && s.world.trader) {
+        traderSpot = s.world.trader;
+        trader.position.set(traderSpot.x, hAt(traderSpot.x, traderSpot.z), traderSpot.z);
+        trader.rotation.y = Math.atan2(-traderSpot.x, -traderSpot.z);   // faces camp
+      }
+      var key = s.camp.ring + '/' + s.camp.posts + '/' + s.camp.chest + '/' + s.camp.lanternPlaced + '/' + s.camp.bench;
       if (key !== lastCamp) {
         lastCamp = key;
         var n = s.camp.ring === 0 ? 9 : (s.camp.ring === 1 ? 14 : 22);
@@ -581,13 +659,36 @@
         }
         postSet.flush(); lampSet.flush();
         campChest.setEnabled(!!s.camp.chest);
+        for (i = 1; i <= 3; i++) benchMeshes[i].setEnabled((s.camp.bench || 1) === i);
         lanternMesh.setEnabled(!!s.camp.lanternPlaced);
       }
     }
 
+    // ---------- fire beacon (v3): big gold arrow over the campfire, seen from anywhere ----------
+    // Drawn in rendering group 1, so it shows through trees and fog; it grows with distance so it stays readable.
+    var BEACON_Y = 7.5;
+    var matBeacon = emiMat('beacon', new C3(1, 0.72, 0.2), true);
+    matBeacon.disableDepthWrite = false;
+    var beaconHead = B.MeshBuilder.CreateCylinder('beaconHead', { diameterTop: 0, diameterBottom: 2.2, height: 1.8, tessellation: 4 }, scene);
+    beaconHead.rotation.x = Math.PI; beaconHead.position.y = 0;           // point down
+    var beaconShaft = B.MeshBuilder.CreateBox('beaconShaft', { width: 0.8, height: 1.6, depth: 0.8 }, scene);
+    beaconShaft.position.y = 1.7;
+    var beacon = B.Mesh.MergeMeshes([beaconHead, beaconShaft], true);
+    beacon.name = 'fireBeacon';
+    beacon.material = matBeacon;
+    beacon.renderingGroupId = 1;
+    beacon.isPickable = false;
+    beacon.alwaysSelectAsActiveMesh = true;
+    beacon.applyFog = false;
+    scene.setRenderingAutoClearDepthStencil(1, true);
+    var beaconOn = true;
+
     var api = {
       engine: engine, scene: scene,
+      setBeacon: function (on) { beaconOn = !!on; beacon.setEnabled(beaconOn); },
+      beaconInfo: function () { return { on: beacon.isEnabled(), y: beacon.position.y, scale: beacon.scaling.x, group: beacon.renderingGroupId, fog: matBeacon.fogEnabled }; },
       setCamera: function (c) { this.cam = c; },
+      firstPerson: function () { return !pRoot.isEnabled(); },
       cam: { yaw: 0, pitch: 0.42, dist: 8 },
       update: function (s, dt) {
         time += dt;
@@ -720,14 +821,41 @@
             slingStone.position.set(sx, hAt(sx, sz) + 1.4 + Math.sin(shot.t * Math.PI) * 1.2, sz);
           }
         }
+        // ---- Bramble bobs and waves a little
+        traderBody.position.y = Math.abs(Math.sin(time * 2.2)) * 0.08; traderBody.rotation.y = Math.sin(time * 0.7) * 0.25;
+        cartLamp.scaling.y = 0.9 + night * 0.4;
+        // ---- fire beacon: bob, spin, grow with distance, glow brighter at night
+        if (beaconOn) {
+          var bd = V3.Distance(camera.position, new V3(0, BEACON_Y, 0));
+          var bs = Math.max(1, bd / 22);
+          beacon.scaling.set(bs, bs, bs);
+          beacon.position.set(0, hAt(0, 0) + BEACON_Y + Math.abs(Math.sin(time * 2.6)) * 1.1 * bs, 0);
+          beacon.rotation.y = time * 0.8;
+          // fade it a little when standing right at camp so it does not block the view
+          beacon.visibility = bd < 10 ? 0.45 : 1;
+          matBeacon.emissiveColor = new C3(1, 0.72, 0.2).scale(0.85 + night * 0.4);
+        }
         // ---- camera
         var c = this.cam;
-        var tgt = new V3(p.x, py + 1.5, p.z);
-        var cp = Math.cos(c.pitch), want = new V3(p.x + Math.sin(c.yaw) * cp * c.dist, py + 1.5 + Math.sin(c.pitch) * c.dist, p.z + Math.cos(c.yaw) * cp * c.dist);
-        var gh = hAt(want.x, want.z) + 0.6;
-        if (want.y < gh) want.y = gh;
-        var k2 = Math.min(1, dt * 10);
-        camPos = V3.Lerp(camPos, want, k2); camLook = V3.Lerp(camLook, tgt, Math.min(1, dt * 14));
+        // zoom (v3): ease toward the wanted distance; first person when very close; high and steep when far
+        if (c.want != null) c.dist += (c.want - c.dist) * Math.min(1, dt * 8);
+        var fp = c.dist <= C.ZOOM_FP && p.ko <= 0;
+        pRoot.setEnabled(!fp);
+        var tgt, want, k2 = Math.min(1, dt * 10);
+        if (fp) {
+          var head = new V3(p.x, py + 1.6, p.z), look = c.pitch - 0.42;
+          want = head;
+          tgt = head.add(new V3(-Math.sin(c.yaw) * Math.cos(look), -Math.sin(look), -Math.cos(c.yaw) * Math.cos(look)).scale(5));
+          k2 = 1;
+        } else {
+          var over = EH.clamp((c.dist - 14) / 16, 0, 1), pit = c.pitch + (1.4 - c.pitch) * over * over * (3 - 2 * over);
+          tgt = new V3(p.x, py + 1.5, p.z);
+          var cp = Math.cos(pit);
+          want = new V3(p.x + Math.sin(c.yaw) * cp * c.dist, py + 1.5 + Math.sin(pit) * c.dist, p.z + Math.cos(c.yaw) * cp * c.dist);
+          var gh = hAt(want.x, want.z) + 0.6;
+          if (want.y < gh) want.y = gh;
+        }
+        camPos = V3.Lerp(camPos, want, k2); camLook = fp ? tgt : V3.Lerp(camLook, tgt, Math.min(1, dt * 14));
         shake = Math.max(0, shake - dt * 2.5);
         var sh = shake * shake * 0.35;
         camera.position.set(camPos.x + (Math.random() - 0.5) * sh, camPos.y + (Math.random() - 0.5) * sh, camPos.z + (Math.random() - 0.5) * sh);

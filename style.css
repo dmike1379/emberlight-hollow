@@ -29,6 +29,8 @@ button { font-family: inherit; }
 .hp svg { fill: #ff5a5f; } .hp .fill { background: linear-gradient(90deg, #c0262d, #ff6b6b); }
 .food svg { fill: #e8a24a; } .food .fill { background: linear-gradient(90deg, #b8661c, #f2b25c); }
 .warm svg { fill: #ffcc55; } .warm .fill { background: linear-gradient(90deg, #3d7bd9, #ffcf5a); }
+.stam svg { fill: #7be06a; } .stam .fill { background: linear-gradient(90deg, #2f9e44, #9be38a); transition: width 0.1s; }
+.bar.stam.low .fill { background: #8a8a8a; }
 .fire .fill { background: linear-gradient(90deg, #ff5a00, #ffd36b); box-shadow: 0 0 8px #ff8a00; }
 .bar.low .track { animation: pulse 0.8s infinite; }
 @keyframes pulse { 50% { border-color: #ff4040; box-shadow: 0 0 10px #ff4040; } }
@@ -74,6 +76,8 @@ button { font-family: inherit; }
 #hintClose { pointer-events: auto; flex: none; min-width: 44px; min-height: 36px; border-radius: 10px; border: 1px solid #ffb347; background: rgba(255,170,80,0.25); color: #fff; font-weight: bold; cursor: pointer; }
 #hintArrow { position: absolute; width: 0; height: 0; border-left: 16px solid transparent; border-right: 16px solid transparent; border-top: 26px solid #ffc04d;
   filter: drop-shadow(0 0 6px rgba(255,170,60,0.9)); margin-left: -16px; pointer-events: none; }
+#fireEdge { position: absolute; width: 0; height: 0; border-left: 13px solid transparent; border-right: 13px solid transparent; border-top: 22px solid #ff8a2a;
+  filter: drop-shadow(0 0 6px rgba(255,120,30,0.95)); pointer-events: none; }
 #hintArrow.down { animation: bob 0.8s infinite ease-in-out; }
 #hintArrow.edge { margin-left: 0; }
 @keyframes bob { 50% { margin-top: -10px; } }
@@ -110,8 +114,8 @@ button { font-family: inherit; }
 
 body.touch #keyhint { display: none !important; }
 /* touch, landscape (the main way to play) */
-body.touch #inv { left: calc(12px + var(--sl)); transform: none; justify-content: flex-start; max-width: calc(100vw - 240px - var(--sl) - var(--sr)); }
-body.touch #toolsRow { left: calc(12px + var(--sl)); transform: none; bottom: auto; top: calc(96px + var(--st)); flex-wrap: wrap; max-width: 30vw; }
+body.touch #inv { left: calc(12px + var(--sl)); transform: none; justify-content: flex-start; max-width: calc(100vw - 350px - var(--sl) - var(--sr)); }
+body.touch #toolsRow { left: calc(12px + var(--sl)); transform: none; bottom: auto; top: calc(120px + var(--st)); flex-wrap: wrap; max-width: 30vw; }
 body.touch #prompt { left: 50%; bottom: calc(52px + var(--sb)); }
 body.touch #toasts { bottom: calc(96px + var(--sb)); }
 
@@ -123,12 +127,12 @@ body.touch #toasts { bottom: calc(96px + var(--sb)); }
   #nightText { font-size: 13px; } #phaseText { font-size: 11px; }
   #topRight { flex-direction: row-reverse; align-items: flex-start; }
   #minimap { width: 78px; height: 78px; }
-  #menuRow { flex-direction: column; gap: 4px; }
-  .mini { padding: 4px 10px; min-height: 30px; font-size: 12px; min-width: 62px; }
+  #menuRow { flex-direction: column; gap: 3px; }
+  .mini { padding: 3px 10px; min-height: 28px; font-size: 12px; min-width: 62px; }
   #hint { top: calc(40px + var(--st)); font-size: 14px; padding: 6px 6px 6px 12px; max-width: min(420px, 50vw); }
   #hintClose { min-height: 32px; }
   .toast { font-size: 13px; padding: 4px 10px; }
-  body.touch #toolsRow { top: calc(74px + var(--st)); }
+  body.touch #toolsRow { top: calc(96px + var(--st)); }
   #btns { transform: scale(0.92); transform-origin: 100% 100%; }
 }
 @media (max-height: 380px) {
@@ -150,7 +154,7 @@ body.touch #toasts { bottom: calc(96px + var(--sb)); }
   body.touch #inv { bottom: calc(244px + var(--sb)); max-width: calc(100vw - 20px); }
   body.touch #prompt { bottom: calc(284px + var(--sb)); }
   body.touch #toasts { bottom: calc(400px + var(--sb)); }
-  body.touch #toolsRow { top: calc(100px + var(--st)); }
+  body.touch #toolsRow { top: calc(132px + var(--st)); }
   .toast { max-width: 90vw; }
 }
 
@@ -176,6 +180,27 @@ body.touch #toasts { bottom: calc(96px + var(--sb)); }
 .recipe .info { flex: 1; min-width: 0; }
 .recipe .name { font-weight: bold; }
 .recipe .desc { font-size: 13px; opacity: 0.85; }
+/* sack slots and trade cards (v3) */
+.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; margin: 8px 0; }
+.slot { min-height: 74px; border-radius: 10px; border: 1px dashed rgba(255,255,255,0.2); background: rgba(255,255,255,0.03); padding: 4px; font-size: 12px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.slot.full { border-style: solid; border-color: rgba(255,200,120,0.45); background: rgba(255,170,80,0.08); }
+.slot i { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
+.slot b { font-size: 15px; }
+.slot button { min-height: 30px; padding: 2px 8px; border-radius: 8px; border: 1px solid rgba(255,190,110,0.5); background: rgba(255,170,80,0.2); color: #fff; font-size: 12px; cursor: pointer; }
+#tradeList { display: grid; grid-template-columns: 1fr; gap: 6px; }
+.tcard { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 8px 10px; border-radius: 12px; border: 1px solid rgba(255,200,120,0.3); background: rgba(255,255,255,0.04); }
+.tcard .deal { font-weight: bold; } .tcard .deal .ok { color: #9be38a; } .tcard .deal .no { color: #ff8a80; }
+.tcard .desc { grid-column: 1; font-size: 13px; opacity: 0.85; }
+.tcard button { grid-row: 1 / span 2; grid-column: 2; min-width: 84px; min-height: 40px; border-radius: 10px; border: 1px solid rgba(255,190,110,0.5); background: rgba(255,170,80,0.18); color: #fff; font-size: 14px; }
+.tcard button.ready { background: linear-gradient(180deg, #e07b2c, #b5541a); }
+.tcard button:disabled { opacity: 0.4; }
+@media (min-width: 620px) { #tradeList { grid-template-columns: 1fr 1fr; } }
+/* zoom buttons: just left of the action buttons */
+#zoomBtns { position: fixed; right: calc(240px + var(--sr)); bottom: calc(12px + var(--sb)); display: flex; gap: 6px; pointer-events: auto; }
+.zbtn { width: 42px; height: 42px; border-radius: 12px; border: 2px solid rgba(255,220,170,0.5); background: rgba(10,12,20,0.62); color: #f3e9d8; font-size: 22px; font-weight: bold; padding: 0; touch-action: none; }
+.zbtn.pressed { background: rgba(255,150,50,0.75); }
+.stars .dim { color: rgba(255,255,255,0.25); }
+.recipe .power, .stars { color: #ffd36b; font-size: 13px; }
 .recipe .cost { font-size: 12px; margin-top: 2px; }
 .recipe .cost span { margin-right: 8px; white-space: nowrap; }
 .recipe .cost .ok { color: #9be38a; } .recipe .cost .no { color: #ff8a80; }

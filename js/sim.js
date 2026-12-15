@@ -27,24 +27,97 @@
     for (var k in inv) if (k !== 'shards') n += inv[k];
     return n;
   };
-  EH.capacity = function (s) { return s.player.tools.pack ? C.CAP_PACK : C.CAP; };
+  EH.capacity = function (s) { return EH.SACK_CAP[Math.min(3, s.player.tools.pack || 1)]; };
   EH.canAfford = function (s, cost) {
     for (var k in cost) if ((s.player.inv[k] || 0) < cost[k]) return false;
     return true;
   };
   EH.recipeState = function (s, r) {
-    // returns 'ok' | 'owned' | 'max' | 'needfire' | 'missing'
+    // returns 'ok' | 'owned' | 'max' | 'needbench' | 'needbetter' | 'missing'
     var p = s.player;
+    r = EH.recipeView(s, r);
+    if (r.kind === 'tier' && r.level >= r.max) return 'max';
     if (r.kind === 'tool' && p.tools[r.id]) return 'owned';
     if (r.kind === 'lantern' && (p.tools.lantern || s.camp.lanternPlaced)) return 'owned';
     if (r.kind === 'camp') {
       var lvl = r.id === 'chest' ? (s.camp.chest ? 1 : 0) : s.camp[r.id];
       if (lvl >= r.max) return 'max';
     }
-    if (r.needsFire && dist(p.x, p.z, 0, 0) > 8) return 'needfire';
+    if (r.kind !== 'torch') {
+      if (dist(p.x, p.z, EH.BENCH.x, EH.BENCH.z) > C.BENCH_REACH) return 'needbench';
+      if ((s.camp.bench || 1) < (r.bench || 1)) return 'needbetter';
+    }
     if (!EH.canAfford(s, r.cost)) return 'missing';
     return 'ok';
   };
+
+  // ---------- things lying on the ground (v3) ----------
+  // Logs, meat, fur, pelts and chest treasure fall on the ground. Pick them up with ACT.
+  EH.dropItem = function (s, key, n, x, z) {
+    if (!n) return null;
+    for (var i = 0; i < s.drops.length; i++) {
+      var d = s.drops[i];
+      if (d.item === key && dist(d.x, d.z, x, z) < 1.2) { d.n += n; return d; }
+    }
+    var nd = { id: s.nextDrop++, item: key, n: n, x: x, z: z };
+    s.drops.push(nd);
+    if (s.drops.length > C.MAX_DROPS) s.drops.shift();
+    return nd;
+  };
+  function scatter(s, items, x, z) {
+    var k = 0;
+    for (var key in items) {
+      var a = k * 2.1 + 0.4, r = 0.8 + (k % 2) * 0.4;
+      EH.dropItem(s, key, items[key], x + Math.cos(a) * r, z + Math.sin(a) * r); k++;
+    }
+  }
+  function pickDrop(s, d) {
+    var got = addItem(s, d.item, d.n, true);
+    if (!got) return;
+    d.n -= got;
+    if (d.n <= 0) s.drops.splice(s.drops.indexOf(d), 1);
+    ev(s, 'pickup', { item: d.item, n: got });
+    ev(s, 'toast', { text: '+' + got + ' ' + EH.ITEMS[d.item] + (d.n > 0 ? '. Your sack is full!' : '') });
+  }
+  // put things from the sack on the ground, or in the Camp Box when standing by it
+  function dropFromSack(s, key, n) {
+    var p = s.player;
+    if (key === 'shards' || !p.inv[key]) return;
+    n = Math.min(n || p.inv[key], p.inv[key]);
+    p.inv[key] -= n;
+    if (dist(p.x, p.z, EH.BOX.x, EH.BOX.z) < C.BOX_REACH) { s.camp.store[key] += n; ev(s, 'store'); ev(s, 'toast', { text: 'Put ' + n + ' ' + EH.ITEMS[key] + ' in the Camp Box.' }); }
+    else { EH.dropItem(s, key, n, p.x + Math.sin(p.yaw) * 1.1, p.z + Math.cos(p.yaw) * 1.1); ev(s, 'drop'); }
+  }
+  function takeFromBox(s, key) {
+    var p = s.player;
+    if (dist(p.x, p.z, EH.BOX.x, EH.BOX.z) > C.BOX_REACH) { ev(s, 'toast', { text: 'Go to the Camp Box at the fire.' }); return; }
+    var room = EH.capacity(s) - EH.carried(s), n = Math.min(room, s.camp.store[key] || 0);
+    if (room <= 0) { ev(s, 'toast', { text: 'Your sack is full!' }); return; }
+    if (n <= 0) return;
+    s.camp.store[key] -= n; p.inv[key] += n; ev(s, 'pickup', { item: key, n: n });
+  }
+  // Bramble's trades
+  EH.canTrade = function (s, t) {
+    if (dist(s.player.x, s.player.z, s.world.trader.x, s.world.trader.z) > C.TRADER_REACH) return 'far';
+    if (t.get.unlock && s.unlocks.indexOf(t.get.unlock) >= 0) return 'owned';
+    return EH.canAfford(s, t.give) ? 'ok' : 'missing';
+  };
+  function trade(s, id) {
+    var t = null;
+    EH.TRADES.forEach(function (x) { if (x.id === id) t = x; });
+    if (!t) return;
+    var st = EH.canTrade(s, t), p = s.player;
+    if (st !== 'ok') { ev(s, 'toast', { text: { far: 'Go see Bramble to trade.', owned: 'You have that already.', missing: 'You need more stuff.' }[st] }); ev(s, 'deny'); return; }
+    var k;
+    for (k in t.give) p.inv[k] -= t.give[k];
+    for (k in t.get) {
+      if (k === 'unlock') s.unlocks.push(t.get.unlock);
+      else if (k === 'torches') p.torches += t.get[k];
+      else if (!addItem(s, k, t.get[k], true)) EH.dropItem(s, k, t.get[k], p.x, p.z);
+    }
+    s.stats.trades = (s.stats.trades || 0) + 1;
+    ev(s, 'trade', { id: id }); ev(s, 'toast', { text: 'Thank you! Happy trading!' });
+  }
 
   function addItem(s, key, n, quiet) {
     var p = s.player;
@@ -112,6 +185,10 @@
     for (i = 0; i < s.bunnies.length; i++) { o = s.bunnies[i]; if (!o.dead) consider('bunny', o, 2.4, 'Catch the bunny'); }
     for (i = 0; i < s.wolves.length; i++) { o = s.wolves[i]; if (!o.dead) consider('wolf', o, 2.6, 'Hit the wolf'); }
     if (best && (best.kind === 'bunny' || best.kind === 'wolf')) return best;
+    for (i = 0; i < s.drops.length; i++) { o = s.drops[i]; consider('drop', o, 2.0, 'Pick up ' + o.n + ' ' + EH.ITEMS[o.item]); }
+    consider('bench', EH.BENCH, 2.4, 'Use the bench');
+    consider('box', EH.BOX, 2.2, 'Open the Camp Box');
+    consider('trader', s.world.trader, 3.0, 'Trade with Bramble');
     for (i = 0; i < w.sticks.length; i++) { o = w.sticks[i]; if (!o.taken) consider('stick', o, 1.9, 'Pick up stick'); }
     for (i = 0; i < w.stonePiles.length; i++) { o = w.stonePiles[i]; if (!o.taken) consider('stones', o, 2.0, 'Pick up stones'); }
     for (i = 0; i < w.bushes.length; i++) { o = w.bushes[i]; if (o.berries > 0) consider('bush', o, 2.2, 'Pick berries'); }
@@ -130,7 +207,7 @@
     return best;
   };
 
-  function weaponDamage(p) { return p.tools.spear ? 22 : (p.tools.axe ? 13 : 7); }
+  function weaponDamage(p) { return p.tools.spear ? EH.TIER_POWER.spear[p.tools.spear] : (p.tools.axe ? 13 : 7); }
 
   function hitAnimal(s, kind, a, dmg) {
     a.hp -= dmg;
@@ -140,28 +217,30 @@
     if (a.hp <= 0) {
       if (kind === 'bunny') {
         a.dead = 90; s.stats.bunnies++;
-        addItem(s, 'meat', 1); addItem(s, 'fur', 1, true);
-        ev(s, 'toast', { text: '+1 Raw Meat, +1 Fur' });
+        scatter(s, { meat: 1, fur: 1 }, a.x, a.z);
+        ev(s, 'toast', { text: 'Got it! Pick up the meat and fur.' });
       } else {
         a.dead = 240; s.stats.wolves++;
-        addItem(s, 'meat', 2); addItem(s, 'pelt', 1, true);
-        ev(s, 'toast', { text: '+2 Raw Meat, +1 Pelt' });
+        var loot = { meat: 2, pelt: 1 };
+        if (Math.random() < C.SILVER_CHANCE) loot.silver = 1;
+        scatter(s, loot, a.x, a.z);
+        ev(s, 'toast', { text: loot.silver ? 'A Silver Pelt! Pick it up.' : 'The wolf ran off. Pick up the pelt.' });
         ev(s, 'wolfdie', { x: a.x, z: a.z });
       }
     }
   }
 
+  // chest treasure (v3): returned as a list; it lands on the ground around the chest
   function rollLoot(s) {
-    var r = Math.random();
-    var got = [];
-    function give(k, n) { var g = addItem(s, k, n, true); if (g) got.push('+' + g + ' ' + EH.ITEMS[k]); }
-    give('wood', 2 + Math.floor(Math.random() * 3));
-    if (r < 0.5) give('stone', 2 + Math.floor(Math.random() * 2));
-    if (r > 0.3) give('cooked', 1 + Math.floor(Math.random() * 2));
-    if (Math.random() < 0.45) give('fur', 1 + Math.floor(Math.random() * 2));
-    if (Math.random() < 0.3) give('pelt', 1);
-    if (Math.random() < 0.35) { s.player.torches++; got.push('+1 Torch'); }
-    return got.join(', ');
+    var r = Math.random(), got = {};
+    got.wood = 2 + Math.floor(Math.random() * 3);
+    if (r < 0.5) got.stone = 2 + Math.floor(Math.random() * 2);
+    if (r > 0.3) got.cooked = 1 + Math.floor(Math.random() * 2);
+    if (Math.random() < 0.45) got.fur = 1 + Math.floor(Math.random() * 2);
+    if (Math.random() < 0.3) got.pelt = 1;
+    if (Math.random() < 0.6) got.iron = 1 + (Math.random() < 0.3 ? 1 : 0);
+    if (Math.random() < 0.35) s.player.torches++;
+    return got;
   }
 
   function doAction(s) {
@@ -193,13 +272,19 @@
         } else ev(s, 'toast', { text: 'You have no wood. Chop a tree!' });
         break;
       case 'tree':
+        var tc = EH.treeClass(o);
+        if ((p.tools.axe || 0) < tc + 1 && tc > 0) {
+          ev(s, 'toast', { text: tc === 1 ? 'This tree is big. You need a Good Axe.' : 'This tree is giant! You need a Strong Axe.' });
+          ev(s, 'deny'); p.atkCd = 0.6; break;
+        }
         ev(s, 'chop', { x: o.x, z: o.z });
-        o.hp -= p.tools.axe ? 2 : 1;
+        o.hp -= EH.TIER_POWER.axe[p.tools.axe || 0];
         if (o.hp <= 0) {
-          o.down = 2 * C.CYCLE; o.hp = 4;
-          var g = addItem(s, 'wood', 3, true); s.stats.wood += g;
+          o.down = 2 * C.CYCLE; o.hp = EH.treeHp(o);
+          var lw = EH.treeWood(o); s.stats.wood += lw;
+          EH.dropItem(s, 'wood', lw, o.x + Math.sin(p.yaw) * 0.6, o.z + Math.cos(p.yaw) * 0.6);
           ev(s, 'treefall', { x: o.x, z: o.z, tree: o });
-          ev(s, 'toast', { text: '+' + g + ' Wood' });
+          ev(s, 'toast', { text: 'Timber! Pick up the ' + lw + ' logs.' });
         }
         break;
       case 'stick':
@@ -220,11 +305,13 @@
       case 'chest':
         o.opened = true; s.stats.chests++;
         ev(s, 'chest', { x: o.x, z: o.z });
-        ev(s, 'toast', { text: 'Chest: ' + (rollLoot(s) || 'your bag is full!'), long: true });
+        scatter(s, rollLoot(s), o.x, o.z);
+        ev(s, 'toast', { text: 'The chest is open! Pick up the treasure.', long: true });
         break;
       case 'shardchest':
         o.opened = true; s.stats.chests++;
         p.inv.shards++;
+        EH.dropItem(s, 'iron', 1, o.x + 1, o.z);
         ev(s, 'shard', { x: o.x, z: o.z });
         ev(s, 'toast', { text: 'A Sun Shard! (' + p.inv.shards + ' of 5)', long: true });
         if (p.inv.shards >= 5) ev(s, 'toast', { text: 'All 5 Shards! Make the Dawn Lantern.', long: true });
@@ -233,6 +320,10 @@
         if (!o.read) { o.read = true; s.found.lore.push(o.idx); }
         ev(s, 'lore', { idx: o.idx, text: EH.LORE[o.idx] }); p.atkCd = 1.5;
         break;
+      case 'drop': pickDrop(s, o); break;
+      case 'bench': ev(s, 'openCraft'); break;
+      case 'box': ev(s, 'openSack'); break;
+      case 'trader': ev(s, 'openTrade'); break;
       case 'keepsake':
         o.found = true; s.found.keepsakes.push(o.idx);
         ev(s, 'keepsake', { idx: o.idx, name: EH.KEEPSAKES[o.idx] });
@@ -277,10 +368,12 @@
     if (!r) return;
     var st = EH.recipeState(s, r);
     if (st !== 'ok') {
-      var why = { owned: 'You have that already.', max: 'That is all built.', needfire: 'Go to the fire to make that.', missing: 'You need more stuff.' }[st];
+      var why = { owned: 'You have that already.', max: 'That is all built.', needbench: 'Go to the work bench to make that.', needbetter: 'You need a better bench first.', missing: 'You need more stuff.' }[st];
       ev(s, 'toast', { text: why }); ev(s, 'deny'); return;
     }
-    for (var k in r.cost) s.player.inv[k] -= r.cost[k];
+    var v = EH.recipeView(s, r);
+    for (var k in v.cost) s.player.inv[k] -= v.cost[k];
+    if (r.kind === 'tier') { if (r.id === 'bench') s.camp.bench = v.next; else s.player.tools[r.id] = v.next; ev(s, 'craft', { id: r.id, level: v.next }); ev(s, 'toast', { text: 'You made: ' + v.name + '! Power ' + v.next }); return; }
     if (r.kind === 'tool') s.player.tools[r.id] = true;
     else if (r.kind === 'torch') s.player.torches++;
     else if (r.kind === 'lantern') s.player.tools.lantern = true;
@@ -341,7 +434,9 @@
     if (p.ko > 0) return;
     p.ko = 3.2; s.stats.kos++;
     var lost = 0;
-    EH.ITEM_KEYS.forEach(function (k) { if (k === 'shards') return; var l = Math.floor(p.inv[k] / 2); p.inv[k] -= l; lost += l; });
+    var spill = {};
+    EH.ITEM_KEYS.forEach(function (k) { if (k === 'shards') return; var l = Math.floor(p.inv[k] / 2); p.inv[k] -= l; lost += l; if (l) spill[k] = l; });
+    scatter(s, spill, p.x, p.z);   // dropped where you fell: go back and get it
     p.torch = 0;
     ev(s, 'ko', { why: why, lost: lost });
     var g = s.gloam;
@@ -581,7 +676,14 @@
       // move
       var mx = it.mx || 0, mz = it.mz || 0, ml = Math.sqrt(mx * mx + mz * mz);
       if (ml > 1) { mx /= ml; mz /= ml; ml = 1; }
-      var sp = (it.sprint && p.food > 5 ? C.SPRINT : C.WALK) * ml;
+      // stamina: sprint drains it, walking or standing fills it fast
+      if (p.stamina <= 0) p.tired = true;
+      if (p.tired && p.stamina >= C.STAMINA_RESUME) p.tired = false;
+      var canSprint = it.sprint && p.food > 5 && !p.tired && ml > 0.1;
+      if (canSprint) p.stamina = Math.max(0, p.stamina - C.STAMINA_DRAIN * dt);
+      else p.stamina = Math.min(100, p.stamina + C.STAMINA_FILL * dt);
+      if (canSprint && p.stamina <= 0) ev(s, 'tired');
+      var sp = (canSprint ? C.SPRINT : C.WALK) * ml;
       var ox = p.x, oz = p.z;
       p.x += mx * sp * dt; p.z += mz * sp * dt;
       if (ml > 0.1) {
@@ -592,7 +694,8 @@
       collide(s, p, 0.4);
       var moved = dist(ox, oz, p.x, p.z);
       p.speed = moved / dt; s.stats.dist += moved;
-      p.sprinting = !!(it.sprint && ml > 0.1);
+      p.sprinting = !!canSprint;
+      if (p.sprinting) s.flags.sprinted = 1;
 
       // hiding in ferns
       var inFern = false;
@@ -612,6 +715,9 @@
       if (it.sling) sling(s);
       if (it.craft) craft(s, it.craft);
       if (it.store) storeAll(s, it.store);
+      if (it.trade) trade(s, it.trade);
+      if (it.drop) dropFromSack(s, it.drop, it.dropN);
+      if (it.take) takeFromBox(s, it.take);
       if (it.emote) { p.emote = it.emote === true ? p.avatar.emote : it.emote; p.emoteT = 2.4; ev(s, 'emote', { name: p.emote }); }
       if (p.emoteT > 0) { p.emoteT -= dt; if (ml > 0.1 || p.emoteT <= 0) { p.emoteT = 0; p.emote = null; } }
 

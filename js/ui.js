@@ -6,8 +6,11 @@
   var C = EH.C;
 
   function $(id) { return document.getElementById(id); }
-  var ITEM_COL = { wood: '#a0703f', stone: '#9a9a9a', berries: '#c8284a', mushroom: '#b08a5a', redcap: '#e33', meat: '#e07a7a', cooked: '#b5651d', fur: '#d9c7a6', pelt: '#7a7a80', shards: '#ffd54a' };
-  var TOOL_NAMES = { axe: 'Axe', spear: 'Spear', sling: 'Sling', cloak: 'Cloak', pack: 'Pack', lantern: 'Dawn Lantern' };
+  var ITEM_COL = { wood: '#a0703f', stone: '#9a9a9a', berries: '#c8284a', mushroom: '#b08a5a', redcap: '#e33', meat: '#e07a7a', cooked: '#b5651d', fur: '#d9c7a6', pelt: '#7a7a80', iron: '#6f8fa8', shards: '#ffd54a' };
+  var TOOL_NAMES = { axe: 'Axe', spear: 'Spear', sling: 'Sling', cloak: 'Cloak', pack: 'Sack', lantern: 'Dawn Lantern' };
+  // filled gold stars for the tier you have, dim ones for the rest (a hollow star looks filled at small sizes)
+  function stars(n, max) { var t = ''; for (var i = 1; i <= max; i++) t += i <= n ? '\u2605' : '<span class="dim">\u2605</span>'; return t; }
+  EH.stars = stars;
   EH.COLORS = ['#d9534f', '#f08a24', '#f2c12e', '#5cb85c', '#2bb3a3', '#3b82f6', '#8b5cf6', '#e75ea8'];
 
   EH.createUI = function () {
@@ -21,10 +24,17 @@
     function show(id) { $(id).classList.remove('hidden'); }
     function hide(id) { $(id).classList.add('hidden'); }
     var onClose = null;
+    var openedAt = 0;
     function open(id, closeFn) {
       if (openPanel) hide(openPanel);
       openPanel = id; onClose = closeFn || null; show(id);
+      openedAt = performance.now();
     }
+    // A phone sends a "click" after the finger lifts. If a menu just opened under the finger,
+    // that click would press the menu button underneath (it closed Pause on tall phones). Ignore it.
+    document.addEventListener('click', function (e) {
+      if (openPanel && performance.now() - openedAt < 450 && e.target.closest && e.target.closest('.panel')) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
     function close() {
       if (!openPanel) return;
       hide(openPanel); var f = onClose; openPanel = null; onClose = null; if (f) f();
@@ -129,7 +139,7 @@
     }
 
     // ---------- HUD ----------
-    var bars = { hp: document.querySelector('.bar.hp'), food: document.querySelector('.bar.food'), warm: document.querySelector('.bar.warm'), fire: $('fireBar') };
+    var bars = { hp: document.querySelector('.bar.hp'), food: document.querySelector('.bar.food'), warm: document.querySelector('.bar.warm'), stam: document.querySelector('.bar.stam'), fire: $('fireBar') };
     function setBar(name, frac, low) {
       var b = bars[name], w = Math.round(EH.clamp(frac, 0, 1) * 100) + '%';
       if (cache['bar' + name] !== w) { cache['bar' + name] = w; b.querySelector('.fill').style.width = w; }
@@ -151,6 +161,7 @@
       setBar('hp', p.hp / 100, p.hp < 30);
       setBar('food', p.food / 100, p.food < 20);
       setBar('warm', p.warm / 100, p.warm < 20);
+      setBar('stam', p.stamina / 100, p.tired);
       setBar('fire', s.camp.fuel / EH.fuelMax(s), s.camp.fuel < 20);
       var night = EH.isNight(s), ph = EH.phase(s);
       setText('nightText', night ? 'Night ' + s.night + ' of ' + C.NIGHTS_TO_WIN : 'Day ' + s.day + ' · ' + s.night + '/' + C.NIGHTS_TO_WIN + ' nights');
@@ -172,7 +183,7 @@
       setHTML('inv', html);
       EH.ITEM_KEYS.forEach(function (k) { lastInv[k] = p.inv[k]; });
       var tools = '';
-      for (var k in TOOL_NAMES) if (p.tools[k]) tools += '<span class="tool">' + TOOL_NAMES[k] + '</span>';
+      for (var k in TOOL_NAMES) if (p.tools[k]) tools += '<span class="tool">' + (EH.TIERS[k] ? EH.toolName(k, p.tools[k]) + ' <b class="stars">' + stars(p.tools[k], 3) + '</b>' : TOOL_NAMES[k]) + '</span>';
       if (p.torch > 0) tools += '<span class="tool lit">Torch ' + Math.ceil(p.torch) + 's</span>';
       if (p.hidden) tools += '<span class="tool lit">Hidden</span>';
       setHTML('toolsRow', tools);
@@ -202,8 +213,8 @@
     var craftCb = null, storeCb = null;
     function renderCraft(s) {
       var html = '';
-      EH.RECIPES.forEach(function (r) {
-        var st = EH.recipeState(s, r);
+      EH.RECIPES.forEach(function (r0) {
+        var st = EH.recipeState(s, r0), r = EH.recipeView(s, r0);
         var cost = '';
         for (var k in r.cost) {
           var have = s.player.inv[k] || 0;
@@ -211,25 +222,74 @@
         }
         var lvl = '';
         if (r.kind === 'camp' && r.max > 1) lvl = ' (' + s.camp[r.id] + '/' + r.max + ')';
-        var label = { ok: 'Make', owned: 'Got it', max: 'Done', needfire: 'Go to fire', missing: 'Need more' }[st];
+        var power = '';
+        if (r.kind === 'tier') {
+          var shown = st === 'max' ? r.level : r.next;
+          power = '<div class="power">Power ' + shown + ' <span class="stars">' + stars(shown, r.max) + '</span>' + (st === 'max' ? ' (top!)' : (r.level ? ' (you have ' + r.level + ')' : '')) + '</div>';
+          if (r.next > 1 && st !== 'max') lvl = ' (upgrade)';
+        }
+        var label = { ok: 'Make', owned: 'Got it', max: 'Done', needbench: 'Go to bench', needbetter: 'Better bench', missing: 'Need more' }[st];
         if (r.kind === 'torch' && st === 'ok') label = 'Make (' + s.player.torches + ')';
-        html += '<div class="recipe"><div class="info"><div class="name">' + r.name + lvl + '</div><div class="desc">' + r.desc + '</div><div class="cost">' + cost + '</div></div>' +
+        html += '<div class="recipe"><div class="info"><div class="name">' + r.name + lvl + '</div><div class="desc">' + r.desc + '</div>' + power + '<div class="cost">' + cost + '</div></div>' +
           '<button data-r="' + r.id + '" class="' + (st === 'ok' ? 'ready' : '') + '"' + (st === 'ok' ? '' : ' disabled') + '>' + label + '</button></div>';
       });
       $('craftList').innerHTML = html;
       Array.prototype.forEach.call($('craftList').querySelectorAll('button[data-r]'), function (b) {
         b.addEventListener('click', function () { if (craftCb) craftCb(b.getAttribute('data-r')); });
       });
-      var near = Math.hypot(s.player.x, s.player.z) < 8;
-      $('storeBox').classList.toggle('hidden', !(s.camp.chest && near));
-      if (s.camp.chest) {
-        var st2 = [];
-        EH.ITEM_KEYS.forEach(function (k) { if (s.camp.store[k]) st2.push(EH.ITEMS[k] + ' ' + s.camp.store[k]); });
-        $('storeInfo').textContent = st2.length ? 'In the chest: ' + st2.join(', ') : 'The chest is empty.';
-      }
+      var atBench = Math.hypot(s.player.x - EH.BENCH.x, s.player.z - EH.BENCH.z) <= C.BENCH_REACH;
+      $('craftWhere').textContent = atBench ? EH.toolName('bench', s.camp.bench) + ' ' + stars(s.camp.bench, 3) : 'Only torches here. Go to the work bench by the fire.';
     }
-    $('storeIn').addEventListener('click', function () { if (storeCb) storeCb('in'); });
-    $('storeOut').addEventListener('click', function () { if (storeCb) storeCb('out'); });
+
+    // ---------- sack (v3): slots of 10, drop or put in the Camp Box ----------
+    var sackCb = null;
+    function renderSack(s) {
+      var p = s.player, cap = EH.capacity(s), carried = EH.carried(s), slots = Math.ceil(cap / C.SLOT);
+      var atBox = Math.hypot(p.x - EH.BOX.x, p.z - EH.BOX.z) <= C.BOX_REACH;
+      $('sackTitle').innerHTML = EH.toolName('pack', p.tools.pack) + ' <span class="stars">' + stars(p.tools.pack, 3) + '</span>';
+      $('sackInfo').textContent = carried + ' of ' + cap + ' full. Each slot holds ' + C.SLOT + '.';
+      var html = '', used = 0;
+      EH.ITEM_KEYS.forEach(function (k) {
+        if (k === 'shards') return;
+        var n = p.inv[k];
+        while (n > 0) {
+          var m = Math.min(C.SLOT, n); n -= m; used++;
+          html += '<div class="slot full"><i style="background:' + ITEM_COL[k] + '"></i><div>' + EH.ITEMS[k] + '</div><b>' + m + '</b>' +
+            '<button data-drop="' + k + '" data-n="' + m + '">' + (atBox ? 'To box' : 'Drop') + '</button></div>';
+        }
+      });
+      for (var i = used; i < slots; i++) html += '<div class="slot"></div>';
+      $('sackSlots').innerHTML = html;
+      $('boxBox').classList.toggle('hidden', !atBox);
+      var bh = '';
+      EH.ITEM_KEYS.forEach(function (k) { var n = s.camp.store[k]; if (n) bh += '<div class="slot full"><i style="background:' + ITEM_COL[k] + '"></i><div>' + EH.ITEMS[k] + '</div><b>' + n + '</b><button data-take="' + k + '">Take</button></div>'; });
+      $('boxSlots').innerHTML = bh || '<div class="small">The box is empty.</div>';
+      Array.prototype.forEach.call($('sackPanel').querySelectorAll('button[data-drop]'), function (b) {
+        b.addEventListener('click', function () { if (sackCb) sackCb({ drop: b.getAttribute('data-drop'), dropN: +b.getAttribute('data-n') }); });
+      });
+      Array.prototype.forEach.call($('sackPanel').querySelectorAll('button[data-take]'), function (b) {
+        b.addEventListener('click', function () { if (sackCb) sackCb({ take: b.getAttribute('data-take') }); });
+      });
+    }
+    $('storeIn').addEventListener('click', function () { if (sackCb) sackCb({ store: 'in' }); });
+
+    // ---------- Bramble's trade cards (v3) ----------
+    var tradeCb = null;
+    function thing(k, n) { return n + ' ' + (k === 'torches' ? 'Torches' : k === 'unlock' ? '' : EH.ITEMS[k]); }
+    function renderTrade(s) {
+      var html = '';
+      EH.TRADES.forEach(function (t) {
+        var st = EH.canTrade(s, t), give = [], get = [], k;
+        for (k in t.give) give.push('<span class="' + ((s.player.inv[k] || 0) >= t.give[k] ? 'ok' : 'no') + '">' + thing(k, t.give[k]) + '</span>');
+        for (k in t.get) get.push(k === 'unlock' ? (t.get.unlock === 'gold' ? 'Gold color' : 'Moon Silver color') : thing(k, t.get[k]));
+        html += '<div class="tcard"><div class="deal">' + give.join(' + ') + ' <b>&rarr;</b> ' + get.join(' + ') + '</div><div class="desc">' + t.text + '</div>' +
+          '<button data-t="' + t.id + '" class="' + (st === 'ok' ? 'ready' : '') + '"' + (st === 'ok' ? '' : ' disabled') + '>' + ({ ok: 'Trade', owned: 'Got it', missing: 'Need more', far: 'Too far' }[st]) + '</button></div>';
+      });
+      $('tradeList').innerHTML = html;
+      Array.prototype.forEach.call($('tradeList').querySelectorAll('button[data-t]'), function (b) {
+        b.addEventListener('click', function () { if (tradeCb) tradeCb(b.getAttribute('data-t')); });
+      });
+    }
 
     // ---------- journal ----------
     function renderJournal(s) {
@@ -259,12 +319,15 @@
       glowing.forEach(function (el) { el.classList.remove('glow'); }); glowing = [];
     }
     // p: { x, y, front } in CSS pixels, or null
-    function hintArrow(p) {
-      var a = $('hintArrow');
+    function hintArrow(p) { placeArrow($('hintArrow'), p, true); }
+    // fire edge arrow (v3): only when the fire is off screen
+    function fireArrow(p) { placeArrow($('fireEdge'), p, false); }
+    function placeArrow(a, p, overTarget) {
       if (!p) { a.classList.add('hidden'); return; }
-      a.classList.remove('hidden');
       var W = G.innerWidth, H = G.innerHeight, m = 46;
       var onScreen = p.front && p.x > m && p.x < W - m && p.y > m && p.y < H - m;
+      if (onScreen && !overTarget) { a.classList.add('hidden'); return; }
+      a.classList.remove('hidden');
       if (onScreen) { a.className = 'down'; a.style.left = p.x + 'px'; a.style.top = (p.y - 34) + 'px'; a.style.transform = ''; return; }
       // off screen: sit on the edge and point toward it
       var cx = W / 2, cy = H / 2, dx = p.x - cx, dy = p.y - cy;
@@ -276,7 +339,7 @@
     }
 
     var ui = {
-      showHint: showHint, hideHint: hideHint, hintArrow: hintArrow, hintShown: function () { return hintOn; },
+      showHint: showHint, hideHint: hideHint, hintArrow: hintArrow, fireArrow: fireArrow, hintShown: function () { return hintOn; },
       show: show, hide: hide, open: open, close: close, toast: toast, tip: tip,
       isOpen: function () { return !!openPanel; },
       openName: function () { return openPanel; },
@@ -289,7 +352,9 @@
       },
       update: updateHUD,
       openCraft: function (s, onCraft, onStore, onClose) { craftCb = onCraft; storeCb = onStore; renderCraft(s); open('craftPanel', onClose); },
-      refreshCraft: function (s) { if (openPanel === 'craftPanel') renderCraft(s); },
+      refreshCraft: function (s) { if (openPanel === 'craftPanel') renderCraft(s); if (openPanel === 'sackPanel') renderSack(s); if (openPanel === 'tradePanel') renderTrade(s); },
+      openSack: function (s, cb, onClose) { sackCb = cb; renderSack(s); open('sackPanel', onClose); },
+      openTrade: function (s, cb, onClose) { tradeCb = cb; renderTrade(s); open('tradePanel', onClose); },
       openMap: function (s, onClose) {
         open('mapPanel', onClose);
         var cv = $('bigmap'); drawMap(cv.getContext('2d'), s, 0, 0, C.WORLD_HALF, cv.width, false);
