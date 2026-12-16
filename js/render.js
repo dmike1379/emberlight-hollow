@@ -472,6 +472,61 @@
     // ---------- player ----------
     var player = EH.buildAvatar(scene, state.player.avatar, { material: matVC, shadowGen: shadowGen });
     var pRoot = player.root;
+    // ---------- partners (v4): their own look, a name over their head, smooth movement ----------
+    var others = {};
+    function nameTag(o, text, bar, color) {
+      var key = text + '|' + (bar < 0 ? -1 : Math.round(bar * 20)) + '|' + color;
+      if (o.tagKey === key) return;
+      o.tagKey = key;
+      var ctx = o.tex.getContext(), W = 512, H = 128;
+      ctx.clearRect(0, 0, W, H);
+      ctx.font = 'bold 54px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      var tw = Math.min(W - 8, ctx.measureText(text).width + 40);
+      ctx.fillStyle = 'rgba(20,16,12,0.62)';
+      ctx.fillRect((W - tw) / 2, 6, tw, 70);
+      ctx.fillStyle = color; ctx.fillText(text, W / 2, 43);
+      if (bar >= 0) {
+        ctx.fillStyle = 'rgba(20,16,12,0.7)'; ctx.fillRect(96, 88, 320, 30);
+        ctx.fillStyle = '#7ee081'; ctx.fillRect(100, 92, 312 * Math.min(1, bar), 22);
+      }
+      o.tex.update();
+    }
+    function makeOther(q) {
+      var o = { av: EH.buildAvatar(scene, q.avatar, { material: matVC, shadowGen: shadowGen }), look: JSON.stringify(q.avatar), x: q.x, z: q.z, yaw: q.yaw };
+      o.tex = new B.DynamicTexture('tagt', { width: 512, height: 128 }, scene, false); o.tex.hasAlpha = true;
+      var m = new B.StandardMaterial('tagm', scene);
+      m.diffuseTexture = o.tex; m.emissiveColor = new C3(1, 1, 1); m.disableLighting = true; m.useAlphaFromDiffuseTexture = true; m.fogEnabled = false; m.backFaceCulling = false;
+      o.tag = B.MeshBuilder.CreatePlane('tag', { width: 2.4, height: 0.6 }, scene);
+      o.tag.material = m; o.tag.billboardMode = B.Mesh.BILLBOARDMODE_ALL; o.tag.isPickable = false; o.tag.renderingGroupId = 1;
+      o.tagMat = m;
+      return o;
+    }
+    function dropOther(i) { var o = others[i]; if (!o) return; o.av.dispose(); o.tag.dispose(); o.tagMat.dispose(); o.tex.dispose(); delete others[i]; }
+    function updateOthers(s, dt) {
+      var list = s.players || [], keep = {};
+      for (var i = 0; i < list.length; i++) {
+        var q = list[i];
+        if (!q || q === s.player || q.gone) continue;
+        keep[i] = 1;
+        var o = others[i];
+        var look = JSON.stringify(q.avatar);
+        if (o && o.look !== look) { dropOther(i); o = null; }
+        if (!o) o = others[i] = makeOther(q);
+        // ease toward where they are (updates come about 10 times a second)
+        var k = Math.min(1, dt * 14), jump = Math.abs(q.x - o.x) + Math.abs(q.z - o.z) > 8;
+        o.x = jump ? q.x : o.x + (q.x - o.x) * k; o.z = jump ? q.z : o.z + (q.z - o.z) * k;
+        var dy = q.yaw - o.yaw; while (dy > Math.PI) dy -= 6.2832; while (dy < -Math.PI) dy += 6.2832; o.yaw += dy * k;
+        var oy = hAt(o.x, o.z);
+        o.av.root.position.set(o.x, oy, o.z); o.av.root.rotation.y = o.yaw;
+        o.av.setGear(q.tools, q.torch > 0);
+        o.av.animate(dt, { speed: q.ko > 0 ? 0 : q.speed, torch: q.torch > 0, ko: q.ko > 0, hidden: q.hidden, emote: q.emote, emoteT: q.emoteT });
+        o.av.root.rotation.x = q.ko > 0 ? Math.min(1.45, o.av.root.rotation.x + dt * 4) : 0;
+        o.tag.position.set(o.x, oy + (q.ko > 0 ? 1.4 : 2.75), o.z);
+        if (q.down) nameTag(o, q.name + ' needs help!', Math.min(1, (q.reviveT || 0) / C.REVIVE_TIME), '#ffd27a');
+        else nameTag(o, q.name, -1, '#ffffff');
+      }
+      for (var j in others) if (!keep[j]) dropOther(j);
+    }
     function makeTorchFire(emitter) {
       var tf = new B.ParticleSystem('tf', 60, scene);
       tf.particleTexture = dot; tf.emitter = emitter;
@@ -768,6 +823,8 @@
         torchLight.intensity = torchOn ? (0.9 + night * 1.4) * flick : 0;
         torchLight.position.set(p.x + Math.sin(p.yaw) * 0.4, py + 2.1, p.z + Math.cos(p.yaw) * 0.4);
 
+        updateOthers(s, dt);
+
         // ---- animals
         for (var bi2 = 0; bi2 < bunnies.length; bi2++) {
           var bo = s.bunnies[bi2], bm = bunnies[bi2].m;
@@ -893,6 +950,8 @@
         return { x: pr.x, y: pr.y, front: view.z > 0 };
       },
       resize: function () { engine.resize(); },
+      partnerCount: function () { return Object.keys(others).length; },
+      partnerTag: function (i) { var o = others[i]; return o ? { x: o.x, z: o.z, key: o.tagKey } : null; },
       dispose: function () { engine.stopRenderLoop(); scene.dispose(); engine.dispose(); }
     };
     // first sync so a loaded game shows its state

@@ -21,6 +21,7 @@
     NIGHTS_TO_WIN: 10,
     WALK: 4.2, SPRINT: 6.6,
     // stamina (v3): about 5 s of sprint, back to full in about 2.5 s; when empty, rest to 30 first
+    MAX_PLAYERS: 2, REVIVE_TIME: 2, REVIVE_REACH: 2.6, DOWN_MAX: 60,
     ZOOM_MIN: 0.6, ZOOM_FP: 1.0, ZOOM_MAX: 30, SLOT: 10, BENCH_REACH: 3.5, BOX_REACH: 3.2, TRADER_REACH: 4.5, MAX_DROPS: 120, SILVER_CHANCE: 0.2,
     STAMINA_DRAIN: 20, STAMINA_FILL: 40, STAMINA_RESUME: 30,
     CAP: 40, CAP_PACK: 80,
@@ -349,6 +350,23 @@
     return { bunnies: bunnies, wolves: wolves };
   };
 
+  // one player: their own sack, tools and needs (v4: a partner gets one of these too)
+  EH.makePlayer = function (opts, inv) {
+    opts = opts || {};
+    if (!inv) { inv = {}; EH.ITEM_KEYS.forEach(function (k) { inv[k] = 0; }); }
+    return {
+      name: (opts.name || 'Explorer').slice(0, 14),
+      avatar: EH.normalizeAvatar(opts.avatar, opts.color),
+      color: (opts.avatar && opts.avatar.outfitColor) || opts.color || '#d9534f',
+      emote: null, emoteT: 0,
+      x: 0, z: 5, yaw: Math.PI, speed: 0,
+      hp: 100, food: 90, warm: 100, stamina: 100, tired: false,
+      inv: inv, tools: { axe: 0, spear: 0, sling: false, cloak: false, pack: 1, lantern: false },
+      torches: 0, torch: 0,
+      atkCd: 0, ko: 0, still: 0, hidden: false, sick: 0, hurt: 0
+    };
+  };
+
   EH.newState = function (opts) {
     opts = opts || {};
     var seed = (opts.seed != null ? opts.seed : Math.floor(Math.random() * 1e9)) >>> 0;
@@ -368,17 +386,7 @@
       day: 1,
       night: 0,
       playTime: 0,
-      player: {
-        name: (opts.name || 'Explorer').slice(0, 14),
-        avatar: EH.normalizeAvatar(opts.avatar, opts.color),
-        color: (opts.avatar && opts.avatar.outfitColor) || opts.color || '#d9534f',
-        emote: null, emoteT: 0,
-        x: 0, z: 5, yaw: Math.PI, speed: 0,
-        hp: 100, food: 90, warm: 100, stamina: 100, tired: false,
-        inv: inv, tools: { axe: 0, spear: 0, sling: false, cloak: false, pack: 1, lantern: false },
-        torches: 0, torch: 0,
-        atkCd: 0, ko: 0, still: 0, hidden: false, sick: 0, hurt: 0
-      },
+      player: EH.makePlayer(opts, inv),
       camp: { fuel: 60, ring: 0, posts: 0, chest: true, bench: 1, store: store, lanternPlaced: false, outTimer: 0 },
       drops: [], nextDrop: 1, unlocks: [],
       world: world,
@@ -399,7 +407,8 @@
   // ---------- save and load (plain JSON object) ----------
   EH.serialize = function (state) {
     var copy = {};
-    for (var k in state) if (Object.prototype.hasOwnProperty.call(state, k) && k !== 'events') copy[k] = state[k];
+    // v4: only the host's own player is saved; partners keep their own things on their own device
+    for (var k in state) if (Object.prototype.hasOwnProperty.call(state, k) && k !== 'events' && k !== 'players' && k.charAt(0) !== '_') copy[k] = state[k];
     copy.savedAt = Date.now();
     return JSON.stringify(copy);
   };
@@ -420,6 +429,7 @@
       if (!s.world.trader) s.world.trader = EH.traderSpot(s.seed);
       if (!s.flags) s.flags = {};
       s.events = [];
+      s.players = [s.player]; s.player.slot = 0; s.player.down = false; s.player.gone = false;
       return s;
     } catch (e) { return null; }
   };

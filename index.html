@@ -19,6 +19,7 @@
 
 <!-- ===== HUD ===== -->
 <div id="hud" class="hidden">
+  <div id="roomChip" class="hidden"></div>
   <div id="bars">
     <div class="bar hp"><span class="ico"><svg viewBox="0 0 20 20"><path d="M10 17s-7-4.4-7-9a4 4 0 0 1 7-2.6A4 4 0 0 1 17 8c0 4.6-7 9-7 9z"/></svg></span><div class="track"><div class="fill"></div></div></div>
     <div class="bar food"><span class="ico"><svg viewBox="0 0 20 20"><circle cx="10" cy="11" r="6"/><rect x="9" y="2" width="2" height="5" rx="1"/></svg></span><div class="track"><div class="fill"></div></div></div>
@@ -87,10 +88,37 @@
     <div id="newBox">
       <button id="newBtn" class="btn">New Game</button>
     </div>
+    <div id="togetherBox">
+      <div class="small">Play with a friend (needs the internet)</div>
+      <div class="row2">
+        <button id="hostBtn" class="btn">Host a game</button>
+        <button id="joinBtn" class="btn">Join a game</button>
+      </div>
+    </div>
     <button id="howBtn" class="btn ghost">How to play</button>
     <div id="loadMsg" class="small"></div>
   </div>
 </div>
+
+<!-- ===== Playing together (v4) ===== -->
+<div id="joinPanel" class="panel hidden"><div class="card">
+  <h2>Join a game</h2>
+  <p>Type the 4 letters from your friend's screen.</p>
+  <input id="codeInput" class="codein" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD">
+  <div id="joinMsg" class="small msg"></div>
+  <div class="row2">
+    <button class="btn ghost" id="joinBack">Back</button>
+    <button class="btn primary" id="joinGo">Join!</button>
+  </div>
+</div></div>
+<div id="codePanel" class="panel hidden"><div class="card">
+  <h2>Your game code</h2>
+  <div id="codeBig" class="codebig">----</div>
+  <p>Tell your friend these 4 letters. They tap Join and type them in.</p>
+  <div id="codeWho" class="small"></div>
+  <button class="btn primary close">OK, let's play!</button>
+</div></div>
+<div id="netWait" class="panel hidden"><div class="card"><h2 id="netWaitText">Getting ready...</h2></div></div>
 
 <!-- ===== Panels ===== -->
 <div id="avatarPanel" class="panel hidden"><div class="card avatar">
@@ -196,6 +224,7 @@
     <button class="btn" id="howBtn2">How to play</button>
     <button class="btn ghost" id="quitBtn">Save and quit</button>
   </div>
+  <div id="pauseCode" class="small center hidden"></div>
 </div></div>
 
 <div id="koPanel" class="panel hidden dim"><div class="card center">
@@ -233,6 +262,8 @@
 <script src="js/ui.js"></script>
 <script src="js/avatar_ui.js"></script>
 <script src="js/input.js"></script>
+<script src="js/firebase_config.js"></script>
+<script src="js/net.js"></script>
 <script src="js/main.js"></script>
 <script>
 /* Offline install (PWA). Skipped inside frames (claude.ai refuses service workers) and on plain http,

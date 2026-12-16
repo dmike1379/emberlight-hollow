@@ -7,7 +7,8 @@
   var C = EH.C;
   var dist = EH.dist, clamp = EH.clamp;
 
-  function ev(s, type, data) { var e = data || {}; e.type = type; s.events.push(e); }
+  // events carry pid = the player slot they belong to (undefined = everyone), so each screen shows its own messages
+  function ev(s, type, data) { var e = data || {}; e.type = type; if (s._pid !== undefined && e.pid === undefined) e.pid = s._pid; s.events.push(e); }
 
   // ---------- helpers other files use too ----------
   EH.isNight = function (s) { return s.t >= C.DUSK_END && s.t < C.NIGHT_END; };
@@ -175,6 +176,12 @@
       if (d < reach && d < bd) { bd = d; best = { kind: kind, o: o, label: label, d: d }; }
     }
     var i, o;
+    // together: a knocked-out partner next to you comes first (hold ACT)
+    var ps = s.players || [];
+    for (i = 0; i < ps.length; i++) {
+      o = ps[i];
+      if (o && o !== p && !o.gone && o.down && dist(p.x, p.z, o.x, o.z) < C.REVIVE_REACH) return { kind: 'revive', o: o, label: 'Hold to help ' + o.name + ' up', d: dist(p.x, p.z, o.x, o.z) };
+    }
     // fire first when close
     var df = dist(p.x, p.z, 0, 0);
     if (df < 3.2) {
@@ -250,6 +257,7 @@
     p.atkCd = 0.45;
     if (!tg) { ev(s, 'swing'); return; }
     var o = tg.o, k = tg.kind;
+    if (k === 'revive') { p.atkCd = 0; p.yaw = Math.atan2(o.x - p.x, o.z - p.z); return; }   // the holding does the helping
     if (k === 'bunny' || k === 'wolf') {
       p.yaw = Math.atan2(o.x - p.x, o.z - p.z);
       ev(s, 'swing');
@@ -429,20 +437,76 @@
     if (best) hitAnimal(s, best.kind, best.a, 14);
   }
 
-  function knockout(s, why) {
-    var p = s.player;
+  function knockout(s, why, who) {
+    var p = who || s.player, keepPid = s._pid;
     if (p.ko > 0) return;
+    s._pid = p.slot;
     p.ko = 3.2; s.stats.kos++;
+    // together: you stay down until your partner helps you up (or everyone is down)
+    if (EH.activePlayers(s).length > 1) { p.down = true; p.downT = 0; p.reviveT = 0; }
     var lost = 0;
     var spill = {};
     EH.ITEM_KEYS.forEach(function (k) { if (k === 'shards') return; var l = Math.floor(p.inv[k] / 2); p.inv[k] -= l; lost += l; if (l) spill[k] = l; });
     scatter(s, spill, p.x, p.z);   // dropped where you fell: go back and get it
     p.torch = 0;
-    ev(s, 'ko', { why: why, lost: lost });
+    ev(s, 'ko', { why: why, lost: lost, down: !!p.down });
     var g = s.gloam;
     if (g.active) { g.state = 'away'; g.timer = 15; var a = Math.random() * 6.28; g.x = Math.cos(a) * 70; g.z = Math.sin(a) * 70; }
-    s.wolves.forEach(function (w) { if (w.state === 'chase') { w.state = 'roam'; w.timer = 4; } });
+    s.wolves.forEach(function (w) { if (w.state === 'chase' && (w.tid === undefined || w.tid === p.slot)) { w.state = 'roam'; w.timer = 4; } });
+    s._pid = keepPid;
   }
+
+  // ---------- players (v4: 1 to 4 players share one world) ----------
+  EH.ensurePlayers = function (s) {
+    if (!s.players) s.players = [s.player];
+    for (var i = 0; i < s.players.length; i++) if (s.players[i]) s.players[i].slot = i;
+    return s.players;
+  };
+  EH.activePlayers = function (s) {
+    return EH.ensurePlayers(s).filter(function (p) { return p && !p.gone; });
+  };
+  // the closest player to a spot (awake ones first when asked)
+  function nearestPlayer(s, x, z, awakeOnly) {
+    var best = null, bd = 1e9, list = EH.activePlayers(s);
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      if (awakeOnly && p.ko > 0) continue;
+      var d = dist(x, z, p.x, p.z);
+      if (d < bd) { bd = d; best = p; }
+    }
+    return best || s.player;
+  }
+  EH.nearestPlayer = nearestPlayer;
+  // a partner joins: their own sack and tools come with them (kept on their own device)
+  function cleanProgress(pr, p) {
+    pr = pr || {};
+    var inv = pr.inv || {};
+    EH.ITEM_KEYS.forEach(function (k) { var v = Math.floor(+inv[k] || 0); p.inv[k] = clamp(v, 0, 999); });
+    var t = pr.tools || {};
+    p.tools.axe = clamp(Math.floor(+t.axe || 0), 0, 3);
+    p.tools.spear = clamp(Math.floor(+t.spear || 0), 0, 3);
+    p.tools.pack = clamp(Math.floor(+t.pack || 1), 1, 3);
+    p.tools.sling = !!t.sling; p.tools.cloak = !!t.cloak; p.tools.lantern = !!t.lantern;
+    p.torches = clamp(Math.floor(+pr.torches || 0), 0, 99);
+  }
+  EH.addPlayer = function (s, slot, prof) {
+    EH.ensurePlayers(s);
+    prof = prof || {};
+    var p = EH.makePlayer({ name: prof.name, avatar: prof.avatar });
+    cleanProgress(prof, p);
+    p.slot = slot; p.id = String(prof.id || '').slice(0, 40);
+    p.x = slot * 1.5; p.z = 3.2; p.down = false; p.reviveT = 0; p.tp = 1;
+    s.players[slot] = p;
+    ev(s, 'joined', { name: p.name, slot: slot });
+    return p;
+  };
+  // what a partner keeps on their own device
+  EH.progressOf = function (p) {
+    var inv = {};
+    EH.ITEM_KEYS.forEach(function (k) { inv[k] = p.inv[k] || 0; });
+    return { inv: inv, tools: { axe: p.tools.axe, spear: p.tools.spear, pack: p.tools.pack, sling: !!p.tools.sling, cloak: !!p.tools.cloak, lantern: !!p.tools.lantern }, torches: p.torches || 0 };
+  };
+  EH.cleanProgress = cleanProgress;
 
   // ---------- movement of animals ----------
   function moveToward(o, tx, tz, speed, dt) {
@@ -464,9 +528,8 @@
   }
 
   function updateBunnies(s, dt) {
-    var p = s.player;
     for (var i = 0; i < s.bunnies.length; i++) {
-      var b = s.bunnies[i];
+      var b = s.bunnies[i], p = nearestPlayer(s, b.x, b.z, false);
       if (b.dead > 0) { b.dead -= dt; if (b.dead <= 0) { b.dead = 0; b.hp = 6; b.x = b.hx; b.z = b.hz; b.state = 'roam'; } continue; }
       var dp = dist(b.x, b.z, p.x, p.z);
       if (dp > 70) continue;
@@ -488,23 +551,25 @@
   }
 
   function updateWolves(s, dt) {
-    var p = s.player, night = EH.isNight(s), safe = EH.safeRadius(s);
-    var pInSafe = dist(p.x, p.z, 0, 0) < safe;
+    var night = EH.isNight(s), safe = EH.safeRadius(s);
     for (var i = 0; i < s.wolves.length; i++) {
       var w = s.wolves[i], den = s.world.dens[w.den];
+      // chase the player it picked; otherwise look at the closest awake one
+      var p = (w.state === 'chase' && s.players && s.players[w.tid] && !s.players[w.tid].gone) ? s.players[w.tid] : nearestPlayer(s, w.x, w.z, true);
+      var pInSafe = dist(p.x, p.z, 0, 0) < safe;
       if (w.dead > 0) { w.dead -= dt; if (w.dead <= 0) { w.dead = 0; w.hp = 40; w.x = den.x; w.z = den.z; w.state = 'roam'; } continue; }
       var dp = dist(w.x, w.z, p.x, p.z);
       w.timer -= dt; w.bite = Math.max(0, w.bite - dt);
       w.moving = 0;
       if (dp > 90) continue;
       var aggro = night ? 15 : 10;
-      if (w.state === 'roam' && dp < aggro && !pInSafe && p.ko <= 0) { w.state = 'chase'; ev(s, 'growl', { x: w.x, z: w.z }); }
+      if (w.state === 'roam' && dp < aggro && !pInSafe && p.ko <= 0) { w.state = 'chase'; w.tid = p.slot; ev(s, 'growl', { x: w.x, z: w.z }); }
       if (w.state === 'chase') {
         if (pInSafe || p.ko > 0 || dist(w.x, w.z, den.x, den.z) > 42 || dp > 26) { w.state = 'return'; }
         else {
           moveToward(w, p.x, p.z, dp < 1.5 ? 0 : 4.8, dt); w.moving = 1;
           if (dp < 1.8 && w.bite <= 0) {
-            w.bite = 1.3; p.hp -= 9; p.hurt = 0.5; ev(s, 'bite', { x: w.x, z: w.z });
+            w.bite = 1.3; p.hp -= 9; p.hurt = 0.5; ev(s, 'bite', { x: w.x, z: w.z, pid: p.slot });
           }
         }
       } else if (w.state === 'flee') {
@@ -526,6 +591,9 @@
   // ---------- the Gloam ----------
   function spawnGloam(s, delay) {
     var g = s.gloam, p = s.player;
+    // together: it comes for whoever is farthest from the fire
+    EH.activePlayers(s).forEach(function (q) { if (dist(q.x, q.z, 0, 0) > dist(p.x, p.z, 0, 0)) p = q; });
+    g.tid = p.slot; g.retarget = 3;
     var a = Math.atan2(p.z, p.x) + (Math.random() - 0.5) * 1.6;   // on the far side of the player from camp
     var r = Math.max(45, dist(p.x, p.z, 0, 0) + 38);
     g.x = Math.cos(a) * Math.min(r, 110); g.z = Math.sin(a) * Math.min(r, 110);
@@ -533,8 +601,20 @@
   }
 
   function updateGloam(s, dt) {
-    var g = s.gloam, p = s.player;
+    var g = s.gloam;
     if (!g.active) return;
+    // pick who it hunts: keep the same player for a few seconds; prefer someone awake outside the firelight
+    var list = EH.activePlayers(s), p = s.players && s.players[g.tid];
+    g.retarget = (g.retarget || 0) - dt;
+    if (!p || p.gone || p.ko > 0 || (g.retarget <= 0 && g.state !== 'windup' && g.state !== 'lunge')) {
+      var safeR = EH.safeRadius(s), best = null, bd = 1e9;
+      list.forEach(function (q) {
+        if (q.ko > 0) return;
+        var d = dist(g.x, g.z, q.x, q.z) + (dist(q.x, q.z, 0, 0) < safeR ? 500 : 0);
+        if (d < bd) { bd = d; best = q; }
+      });
+      p = best || p || s.player; g.tid = p.slot; g.retarget = 3;
+    }
     var nightN = s.night;
     var speed = 2.2 + 0.2 * nightN;
     var safe = EH.safeRadius(s);
@@ -593,7 +673,7 @@
         else if (g.timer <= 0) { g.state = 'lunge'; g.timer = 0.6; g.lx = Math.sin(g.yaw); g.lz = Math.cos(g.yaw); ev(s, 'gloamlunge', { x: g.x, z: g.z }); }
       } else if (g.state === 'lunge') {
         g.x += g.lx * 12 * dt; g.z += g.lz * 12 * dt;
-        if (dist(g.x, g.z, p.x, p.z) < 1.5 && p.ko <= 0) { knockout(s, 'gloam'); return; }
+        if (dist(g.x, g.z, p.x, p.z) < 1.5 && p.ko <= 0) { knockout(s, 'gloam', p); return; }
         if (g.timer <= 0) { g.state = 'recover'; g.timer = 2.5; }
       } else if (g.state === 'recover') {
         if (g.timer <= 0) g.state = 'stalk';
@@ -652,95 +732,151 @@
     }
   }
 
+  // ---------- moving one player (also used by a guest's screen to move its own player right away) ----------
+  EH.movePlayer = function (s, p, it, dt) {
+    var mx = it.mx || 0, mz = it.mz || 0, ml = Math.sqrt(mx * mx + mz * mz);
+    if (ml > 1) { mx /= ml; mz /= ml; ml = 1; }
+    // stamina: sprint drains it, walking or standing fills it fast
+    if (p.stamina <= 0) p.tired = true;
+    if (p.tired && p.stamina >= C.STAMINA_RESUME) p.tired = false;
+    var canSprint = it.sprint && p.food > 5 && !p.tired && ml > 0.1;
+    if (canSprint) p.stamina = Math.max(0, p.stamina - C.STAMINA_DRAIN * dt);
+    else p.stamina = Math.min(100, p.stamina + C.STAMINA_FILL * dt);
+    if (canSprint && p.stamina <= 0) ev(s, 'tired');
+    var sp = (canSprint ? C.SPRINT : C.WALK) * ml;
+    var ox = p.x, oz = p.z;
+    p.x += mx * sp * dt; p.z += mz * sp * dt;
+    if (ml > 0.1) {
+      var want = Math.atan2(mx, mz), diff = want - p.yaw;
+      while (diff > Math.PI) diff -= 6.2832; while (diff < -Math.PI) diff += 6.2832;
+      p.yaw += diff * Math.min(1, dt * 12);
+    }
+    collide(s, p, 0.4);
+    var moved = dist(ox, oz, p.x, p.z);
+    p.speed = moved / dt;
+    p.sprinting = !!canSprint;
+    // hiding in ferns
+    var inFern = false;
+    for (var f = 0; f < s.world.ferns.length; f++) { var fe = s.world.ferns[f]; if (dist(p.x, p.z, fe.x, fe.z) < fe.r) { inFern = true; break; } }
+    p.still = (inFern && p.speed < 0.2) ? p.still + dt : 0;
+    p.hidden = p.still > 0.8 && p.torch <= 0;
+    p.inFern = inFern;
+    if (ml > 0.1 && p.emoteT > 0) { p.emoteT = 0; p.emote = null; }
+    return moved;
+  };
+  EH.reveal = reveal;
+  function num(v, d) { return (typeof v === 'number' && isFinite(v)) ? v : d; }
+
+  // ---------- one player's turn ----------
+  function stepPlayer(s, p, it, dt, together) {
+    if (p.ko > 0) {
+      if (p.down) {
+        // waiting for a partner to help; everyone down (or 60 s) = back to the fire
+        p.downT += dt; p.ko = Math.max(p.ko - dt, 0.5);
+        if (s._allDown || p.downT > C.DOWN_MAX) respawn(s, p);
+      } else {
+        p.ko -= dt;
+        if (p.ko <= 0) respawn(s, p);
+      }
+      return;
+    }
+    // a guest moves its own player on its own screen and sends where it is
+    if (it.pos) {
+      var q = it.pos, moved0 = dist(p.x, p.z, q.x, q.z);
+      p.x = num(q.x, p.x); p.z = num(q.z, p.z); p.yaw = num(q.yaw, p.yaw); p.speed = num(q.speed, 0); p.stamina = clamp(num(q.stamina, p.stamina), 0, 100); p.tired = !!q.tired;
+      p.sprinting = !!q.sprinting; p.hidden = !!q.hidden && p.torch <= 0; p.inFern = !!q.inFern;
+      if (moved0 < 20) s.stats.dist += moved0;
+      if ((q.speed || 0) > 0.1 && p.emoteT > 0) { p.emoteT = 0; p.emote = null; }
+    } else {
+      var wasHidden = p.hidden;
+      s.stats.dist += EH.movePlayer(s, p, it, dt);
+      if (p.hidden && !wasHidden) ev(s, 'hidden');
+    }
+    if (p.sprinting) s.flags.sprinted = 1;
+
+    // actions
+    p.atkCd = Math.max(0, p.atkCd - dt);
+    if (it.action) doAction(s);
+    if (it.eat) eat(s);
+    if (it.cook) cook(s);
+    if (it.torch) toggleTorch(s);
+    if (it.sling) sling(s);
+    if (it.craft) craft(s, it.craft);
+    if (it.store) storeAll(s, it.store);
+    if (it.trade) trade(s, it.trade);
+    if (it.drop) dropFromSack(s, it.drop, it.dropN);
+    if (it.take) takeFromBox(s, it.take);
+    if (it.emote) { p.emote = it.emote === true ? p.avatar.emote : it.emote; p.emoteT = 2.4; ev(s, 'emote', { name: p.emote }); }
+    if (p.emoteT > 0) { p.emoteT -= dt; if (p.emoteT <= 0) { p.emoteT = 0; p.emote = null; } }
+    // holding ACT next to a knocked-out partner helps them up
+    if (together && it.hold) {
+      EH.activePlayers(s).forEach(function (q) {
+        if (q !== p && q.down && dist(p.x, p.z, q.x, q.z) < C.REVIVE_REACH) { q.reviveT += dt; q.helped = true; q.helper = p.slot; }
+      });
+    }
+
+    // needs
+    var night = EH.isNight(s), dFire = dist(p.x, p.z, 0, 0), safe = EH.safeRadius(s);
+    var nearFire = s.camp.fuel > 0 && dFire < Math.max(6, safe * 0.8);
+    p.food -= dt * (p.sprinting ? 0.42 : 0.26);
+    if (nearFire) p.warm += dt * 6;
+    else if (night) p.warm -= dt * (p.tools.cloak ? 0.55 : 1.15) * (p.torch > 0 ? 0.6 : 1);
+    else if (s.t > C.DAY_END) p.warm -= dt * 0.2;
+    else p.warm += dt * 1.0;
+    p.food = clamp(p.food, 0, 100); p.warm = clamp(p.warm, 0, 100);
+    if (p.food <= 0) p.hp -= dt * 1.2;
+    if (p.warm <= 0) p.hp -= dt * 1.6;
+    if (p.food > 45 && p.warm > 45) p.hp += dt * (nearFire ? 1.6 : 0.5);
+    p.sick = Math.max(0, p.sick - dt); p.hurt = Math.max(0, p.hurt - dt);
+    p.hp = Math.min(100, p.hp);
+    if (p.torch > 0) { p.torch -= dt; if (p.torch <= 0) { p.torch = 0; ev(s, 'torchoff'); ev(s, 'toast', { text: 'Your torch went out.' }); } }
+    if (p.hp <= 0) { p.hp = 0; knockout(s, p.warm <= 0 ? 'cold' : (p.food <= 0 ? 'hunger' : 'hurt'), p); }
+    reveal(s);
+  }
+  function respawn(s, p) {
+    p.ko = 0; p.down = false; p.reviveT = 0; p.x = (p.slot || 0) * 1.5; p.z = 3.2; p.hp = 60; p.food = Math.max(p.food, 40); p.warm = Math.max(p.warm, 60);
+    p.tp = (p.tp || 0) + 1;   // tells a guest screen to jump its player here
+    ev(s, 'respawn', { pid: p.slot });
+  }
+  function revive(s, p) {
+    p.ko = 0; p.down = false; p.reviveT = 0; p.hp = 50; p.warm = Math.max(p.warm, 40); p.food = Math.max(p.food, 30);
+    p.tp = (p.tp || 0) + 1;
+    var helper = s.players[p.helper];
+    ev(s, 'revived', { pid: p.slot, by: helper ? helper.name : '' });
+    if (helper) ev(s, 'helped', { pid: helper.slot, name: p.name });
+  }
+
   // ---------- main step ----------
-  // intents: { mx, mz (world direction, length <= 1), sprint, action, eat, cook, torch, sling, craft: id, store: 'in'|'out' }
+  // it: one intents object (playing alone), or { byPlayer: [intents for slot 0, slot 1, ...] } when playing together.
+  // intents: { mx, mz (world direction, length <= 1), sprint, action, hold, eat, cook, torch, sling, craft: id, store, trade, drop, take,
+  //            pos: {x, z, yaw, ...} (a guest's own movement) }
   EH.step = function (s, it, dt) {
     if (s.gameOver || s.won) return;
     dt = Math.min(dt, 0.1);
     it = it || {};
-    var p = s.player;
+    var list = EH.ensurePlayers(s), me = s.player;
     s.playTime += dt;
     advanceTime(s, dt);
     if (s.won) return;
     s._acc = (s._acc || 0) + dt;
     if (s._acc >= 1) { s._acc -= 1; regrow(s); }
 
-    // knockout
-    if (p.ko > 0) {
-      p.ko -= dt;
-      if (p.ko <= 0) {
-        p.ko = 0; p.x = 0; p.z = 3.2; p.hp = 60; p.food = Math.max(p.food, 40); p.warm = Math.max(p.warm, 60);
-        ev(s, 'respawn');
-      }
-    } else {
-      // move
-      var mx = it.mx || 0, mz = it.mz || 0, ml = Math.sqrt(mx * mx + mz * mz);
-      if (ml > 1) { mx /= ml; mz /= ml; ml = 1; }
-      // stamina: sprint drains it, walking or standing fills it fast
-      if (p.stamina <= 0) p.tired = true;
-      if (p.tired && p.stamina >= C.STAMINA_RESUME) p.tired = false;
-      var canSprint = it.sprint && p.food > 5 && !p.tired && ml > 0.1;
-      if (canSprint) p.stamina = Math.max(0, p.stamina - C.STAMINA_DRAIN * dt);
-      else p.stamina = Math.min(100, p.stamina + C.STAMINA_FILL * dt);
-      if (canSprint && p.stamina <= 0) ev(s, 'tired');
-      var sp = (canSprint ? C.SPRINT : C.WALK) * ml;
-      var ox = p.x, oz = p.z;
-      p.x += mx * sp * dt; p.z += mz * sp * dt;
-      if (ml > 0.1) {
-        var want = Math.atan2(mx, mz), diff = want - p.yaw;
-        while (diff > Math.PI) diff -= 6.2832; while (diff < -Math.PI) diff += 6.2832;
-        p.yaw += diff * Math.min(1, dt * 12);
-      }
-      collide(s, p, 0.4);
-      var moved = dist(ox, oz, p.x, p.z);
-      p.speed = moved / dt; s.stats.dist += moved;
-      p.sprinting = !!canSprint;
-      if (p.sprinting) s.flags.sprinted = 1;
-
-      // hiding in ferns
-      var inFern = false;
-      for (var f = 0; f < s.world.ferns.length; f++) { var fe = s.world.ferns[f]; if (dist(p.x, p.z, fe.x, fe.z) < fe.r) { inFern = true; break; } }
-      p.still = (inFern && p.speed < 0.2) ? p.still + dt : 0;
-      var wasHidden = p.hidden;
-      p.hidden = p.still > 0.8 && p.torch <= 0;
-      if (p.hidden && !wasHidden) ev(s, 'hidden');
-      p.inFern = inFern;
-
-      // actions
-      p.atkCd = Math.max(0, p.atkCd - dt);
-      if (it.action) doAction(s);
-      if (it.eat) eat(s);
-      if (it.cook) cook(s);
-      if (it.torch) toggleTorch(s);
-      if (it.sling) sling(s);
-      if (it.craft) craft(s, it.craft);
-      if (it.store) storeAll(s, it.store);
-      if (it.trade) trade(s, it.trade);
-      if (it.drop) dropFromSack(s, it.drop, it.dropN);
-      if (it.take) takeFromBox(s, it.take);
-      if (it.emote) { p.emote = it.emote === true ? p.avatar.emote : it.emote; p.emoteT = 2.4; ev(s, 'emote', { name: p.emote }); }
-      if (p.emoteT > 0) { p.emoteT -= dt; if (ml > 0.1 || p.emoteT <= 0) { p.emoteT = 0; p.emote = null; } }
-
-      // needs
-      var night = EH.isNight(s), dFire = dist(p.x, p.z, 0, 0), safe = EH.safeRadius(s);
-      var nearFire = s.camp.fuel > 0 && dFire < Math.max(6, safe * 0.8);
-      p.food -= dt * (p.sprinting ? 0.42 : 0.26);
-      if (nearFire) p.warm += dt * 6;
-      else if (night) p.warm -= dt * (p.tools.cloak ? 0.55 : 1.15) * (p.torch > 0 ? 0.6 : 1);
-      else if (s.t > C.DAY_END) p.warm -= dt * 0.2;
-      else p.warm += dt * 1.0;
-      p.food = clamp(p.food, 0, 100); p.warm = clamp(p.warm, 0, 100);
-      if (p.food <= 0) p.hp -= dt * 1.2;
-      if (p.warm <= 0) p.hp -= dt * 1.6;
-      if (p.food > 45 && p.warm > 45) p.hp += dt * (nearFire ? 1.6 : 0.5);
-      p.sick = Math.max(0, p.sick - dt); p.hurt = Math.max(0, p.hurt - dt);
-      p.hp = Math.min(100, p.hp);
-      if (p.torch > 0) { p.torch -= dt; if (p.torch <= 0) { p.torch = 0; ev(s, 'torchoff'); ev(s, 'toast', { text: 'Your torch went out.' }); } }
-      if (p.hp <= 0) { p.hp = 0; knockout(s, p.warm <= 0 ? 'cold' : (p.food <= 0 ? 'hunger' : 'hurt')); }
-      reveal(s);
-
-      // first-time tips by place and time
+    var act = EH.activePlayers(s), together = act.length > 1;
+    s._allDown = act.length > 0 && act.every(function (q) { return q.ko > 0; });
+    for (var i = 0; i < list.length; i++) if (list[i]) list[i].helped = false;
+    for (i = 0; i < list.length; i++) {
+      var p = list[i];
+      if (!p || p.gone) continue;
+      s.player = p; s._pid = together ? i : undefined;
+      stepPlayer(s, p, (it.byPlayer ? it.byPlayer[i] : (i === 0 ? it : null)) || {}, dt, together);
     }
+    for (i = 0; i < list.length; i++) {
+      p = list[i];
+      if (!p || !p.down) continue;
+      if (!p.helped) p.reviveT = Math.max(0, p.reviveT - dt * 2);
+      else if (p.reviveT >= C.REVIVE_TIME) { s.player = p; s._pid = i; revive(s, p); }
+    }
+    s.player = me; s._pid = undefined;
 
     // fire
     var c = s.camp;

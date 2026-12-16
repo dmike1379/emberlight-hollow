@@ -14,6 +14,14 @@
   var state = null, renderer = null, input = null;
   var playing = false, paused = false, saveTimer = 30, koShown = false, ended = false;
   var pending = null;   // intents from menus (craft, store, drop, take, trade), applied next frame
+  // v4: 'solo' (playing alone), 'host' (runs the world for everyone) or 'guest' (joined a friend's game)
+  var mode = 'solo', net = null, mySlot = 0, waitShown = false;
+  // the world save belongs to the host; a partner only keeps their own sack and tools
+  function saveNow(key) {
+    if (!state) return;
+    if (mode === 'guest') { EH.savePartnerProgress(state.player); return; }
+    EH.save(state, key);
+  }
   function queue(o) { pending = pending || {}; for (var k in o) pending[k] = o[k]; }
 
   // ---------- engine check ----------
@@ -81,7 +89,8 @@
     editor.open(p.avatar, p.name, 'edit', {
       onDone: function (av, name) {
         p.avatar = av; p.name = name; p.color = av.outfitColor;
-        renderer.setAvatar(av); rememberLook(name, av); EH.save(state); favoriteLabel();
+        renderer.setAvatar(av); rememberLook(name, av); saveNow(); favoriteLabel();
+        if (mode === 'guest') queue({ look: { av: av, n: name } });
         ui.toast('Looking great, ' + name + '!');
         ui.open('pausePanel', resume);
       },
@@ -91,10 +100,16 @@
   $('howBtn').addEventListener('click', function () { ui.open('howPanel'); });
   $('howBtn2').addEventListener('click', function () { ui.open('howPanel', function () { ui.open('pausePanel', resume); }); });
   $('soundBtn').addEventListener('click', function () { audio.setMuted(!audio.isMuted()); $('soundBtn').textContent = 'Sound: ' + (audio.isMuted() ? 'off' : 'on'); });
-  $('quitBtn').addEventListener('click', function () { EH.save(state); toTitle(); });
+  $('quitBtn').addEventListener('click', function () { saveNow(); toTitle(); });
   $('retryBtn').addEventListener('click', function () {
     var s = EH.load(C.CHECKPOINT_KEY) || EH.load();
     ui.close(); ui.hide('overPanel');
+    if (mode === 'host' && s) {
+      var code = net.code; endCoop(); toTitle();
+      s.camp.fuel = Math.max(s.camp.fuel, 50);
+      startHost(code, s);
+      return;
+    }
     if (s) {
       s.camp.fuel = Math.max(s.camp.fuel, 50);   // a little help so the retry is winnable
       begin(s, false);
@@ -102,7 +117,7 @@
     } else toTitle();
   });
   $('overTitleBtn').addEventListener('click', function () { ui.hide('overPanel'); toTitle(); });
-  $('againBtn').addEventListener('click', function () { ui.hide('winPanel'); EH.clearSave(); toTitle(); });
+  $('againBtn').addEventListener('click', function () { ui.hide('winPanel'); if (mode !== 'guest') EH.clearSave(); toTitle(); });
   $('minimap').addEventListener('click', function () { openMap(); });
 
   // ---------- start a game ----------
@@ -139,10 +154,15 @@
     setTimeout(function () { $('fade').style.opacity = 0; }, 150);
     closeHint(); hintGap = 1.5; updatePauseLabels(); favoriteLabel(); checkRotate(); applySettings();
     if (isNew) {
-      EH.save(state);
+      saveNow();
+    } else if (mode === 'guest') {
+      ui.toast('You joined ' + state.players[0].name + "'s game!", true);
     } else {
       ui.toast('Welcome back, ' + state.player.name + '!', true);
     }
+    updateRoomChip();
+    $('retryBtn').classList.toggle('hidden', mode === 'guest');
+    if (mode === 'host') { pause(); showCode(); }
     engine().runRenderLoop(frame);
     G.addEventListener('resize', onResize);
   }
@@ -150,6 +170,7 @@
   function onResize() { if (renderer) renderer.resize(); }
 
   function toTitle() {
+    endCoop();
     playing = false; paused = false;
     if (renderer) { renderer.dispose(); renderer = null; }
     if (input) input.setEnabled(false);
@@ -168,7 +189,14 @@
   function openMap() { if (!playing || ui.isOpen()) return; pause(); ui.openMap(state, resume); }
 
   // ---------- events from the rules ----------
+  var VISUAL = { treefall: 1, chest: 1, shard: 1, feed: 1, pickup: 1, craft: 1, relight: 1, lantern: 1, keepsake: 1, lore: 1 };
   function handleEvent(e) {
+    // together: another player's messages are theirs (we only see the puff of smoke)
+    if (e.pid !== undefined && e.pid !== mySlot) {
+      if (VISUAL[e.type]) renderer.handleEvent(e, state);
+      if (e.type === 'ko' && mode === 'host') ui.toast((state.players[e.pid] || {}).name + ' got knocked out! Go hold ACT next to them.', true);
+      return;
+    }
     audio.event(e);
     renderer.handleEvent(e, state);
     var p = state.player;
@@ -179,7 +207,7 @@
         pause(); ui.openLore(e.text, e.idx, resume); break;
       case 'dusk':
         ui.toast('Sunset! Night ' + e.night + ' is coming.', true);
-        EH.save(state, C.CHECKPOINT_KEY); EH.save(state);
+        saveNow(C.CHECKPOINT_KEY); saveNow();
         break;
       case 'nightstart':
         ui.toast('Night ' + e.night + ' of ' + C.NIGHTS_TO_WIN, true);
@@ -187,12 +215,19 @@
         break;
       case 'dawn':
         ui.toast('Morning! You made it through night ' + e.night + '.', true);
-        EH.save(state);
+        saveNow();
         break;
       case 'firelow': if (EH.isNight(state) || state.t > C.DAY_END) ui.toast('The fire is small. Add wood!', true); break;
       case 'fireout': ui.toast('The fire went out! Light it with 3 wood.', true); break;
       case 'ko':
         koShown = true;
+        if (e.down) {
+          var mate = otherName();
+          $('koText').textContent = (e.why === 'gloam' ? 'The Gloam got you!' : e.why === 'cold' ? 'You got too cold!' : e.why === 'hunger' ? 'You got too hungry!' : 'You got hurt!') +
+            ' Wait here. ' + mate + ' can hold ACT next to you to help you up.';
+          ui.show('koPanel'); $('fade').style.opacity = 0.55;
+          break;
+        }
         $('koText').textContent = (e.why === 'gloam' ? 'The Gloam got you.' : e.why === 'cold' ? 'You got too cold.' : e.why === 'hunger' ? 'You got too hungry.' : 'You got hurt too much.') +
           ' You wake up by the fire. You lost ' + e.lost + ' things.';
         ui.show('koPanel'); $('fade').style.opacity = 0.85;
@@ -200,13 +235,20 @@
       case 'respawn':
         ui.hide('koPanel'); $('fade').style.opacity = 0; koShown = false;
         break;
+      case 'revived':
+        ui.hide('koPanel'); $('fade').style.opacity = 0; koShown = false;
+        ui.toast((e.by || 'Your friend') + ' helped you up!', true);
+        break;
+      case 'helped': ui.toast('You helped ' + e.name + ' up!', true); break;
+      case 'joined': if (e.slot !== mySlot) { ui.toast(e.name + (e.back ? ' is back!' : ' joined your game!'), true); updateRoomChip(); } break;
+      case 'left': if (e.slot !== mySlot) { ui.toast(e.name + ' left the game.', true); updateRoomChip(); } break;
       case 'gameover':
         playing = false; ended = true; input.setEnabled(false);
         setTimeout(function () { ui.show('overPanel'); }, 900);
         break;
       case 'win':
         ended = true; input.setEnabled(false);
-        EH.save(state);
+        saveNow();
         finale();
         break;
       case 'craft': ui.refreshCraft(state); if (e.id === 'pack') renderer.setAvatar(state.player.avatar); break;
@@ -218,6 +260,119 @@
     // first-time guidance
     var f = state.flags;
   }
+
+  // ---------- playing together (v4) ----------
+  var NO_NET = 'Playing together needs the internet. Ask a grown-up to check the Wi-Fi.';
+  function netError(err) {
+    var m = String((err && err.message) || err);
+    if (m === 'nohost') return 'No game has that code. Check the letters. Or ask your friend to tap Host first.';
+    if (m === 'full') return 'That game is full.';
+    if (m === 'taken') return 'That code is busy. Try again.';
+    if (!navigator.onLine) return NO_NET;
+    return 'Could not reach the game. Check the internet and try again.';
+  }
+  function otherName() {
+    var list = state && state.players || [];
+    for (var i = 0; i < list.length; i++) if (list[i] && list[i] !== state.player && !list[i].gone) return list[i].name;
+    return 'Your friend';
+  }
+  function updateRoomChip() {
+    var chip = $('roomChip');
+    if (mode === 'solo' || !net) { chip.classList.add('hidden'); $('pauseCode').classList.add('hidden'); return; }
+    var others = (state.players || []).filter(function (p) { return p && p !== state.player && !p.gone; });
+    var txt = mode === 'host' ? 'Code ' + net.code + (others.length ? ' · ' + others.map(function (p) { return p.name; }).join(', ') + ' is here' : ' · waiting for a friend')
+      : state.players[0].name + "'s game";
+    chip.textContent = txt; chip.classList.remove('hidden');
+    $('pauseCode').textContent = mode === 'host' ? 'Your game code: ' + net.code : 'Playing in ' + state.players[0].name + "'s game (" + net.code + ')';
+    $('pauseCode').classList.remove('hidden');
+  }
+  function updateDownText() {
+    var p = state.player;
+    if (p.down && koShown) {
+      var pct = Math.round(Math.min(1, (p.reviveT || 0) / C.REVIVE_TIME) * 100);
+      if (pct > 0) $('koText').textContent = otherName() + ' is helping you up... ' + pct + '%';
+    }
+  }
+  function showCode() {
+    $('codeBig').textContent = net.code;
+    $('codeWho').textContent = 'Your friend can join any time while you play.';
+    ui.open('codePanel', resume);
+  }
+  function endCoop() {
+    if (!net) return;
+    var n = net; net = null;
+    try { if (mode === 'host') n.close(); else { EH.savePartnerProgress(state.player); n.leave(); } } catch (e) { /* ignore */ }
+    mode = 'solo'; mySlot = 0;
+    $('roomChip').classList.add('hidden'); $('pauseCode').classList.add('hidden'); $('retryBtn').classList.remove('hidden');
+  }
+  function netWait(text) { $('netWaitText').textContent = text; ui.show('netWait'); }
+  function needLook(then) {
+    var look = lastLook(), named = false;
+    try { named = !!localStorage.getItem('emberlight_name'); } catch (e) { /* ignore */ }
+    if (named) { then(look.name, look.avatar); return; }
+    ui.hide('title');
+    editor.open(look.avatar, look.name, 'new', {
+      onDone: function (av, name) { rememberLook(name, av); then(name, av); },
+      onBack: function () { refreshTitle(); ui.show('title'); }
+    });
+  }
+  function lastCode(key) { try { var o = JSON.parse(localStorage.getItem(key) || 'null'); return o && Date.now() - o.at < 30 * 60000 ? o.code : null; } catch (e) { return null; } }
+  function keepCode(key, code) { try { localStorage.setItem(key, JSON.stringify({ code: code, at: Date.now() })); } catch (e) { /* ignore */ } }
+  function startHost(forceCode, fromState) {
+    if (!navigator.onLine) { $('loadMsg').textContent = NO_NET; return Promise.resolve(null); }
+    return new Promise(function (done) {
+      needLook(function (name, av) {
+        netWait('Making your game...');
+        EH.netLoad().then(function (db) {
+          var s = fromState || EH.load(), isNew = false;
+          if (!s || s.won) { s = EH.newState({ name: name, avatar: av }); isNew = true; }
+          var want = forceCode || lastCode('emberlight_hostcode');
+          var go = function (c) { return EH.hostRoom(db, s, { code: c, onStatus: function () { if (playing) updateRoomChip(); } }); };
+          return go(want).catch(function (err) { if (want && !forceCode && String(err.message) === 'taken') return go(null); throw err; })
+            .then(function (room) {
+              ui.hide('netWait');
+              net = room; mode = 'host'; mySlot = 0;
+              keepCode('emberlight_hostcode', room.code);
+              begin(s, isNew);
+              done(room.code);
+            });
+        }).catch(function (err) { ui.hide('netWait'); refreshTitle(); ui.show('title'); $('loadMsg').textContent = netError(err); console.warn('host', err && err.message); done(null); });
+      });
+    });
+  }
+  function startJoin(code) {
+    code = EH.cleanCode(code);
+    if (!EH.validCode(code)) { $('joinMsg').textContent = 'Type the 4 letters.'; return Promise.resolve(null); }
+    if (!navigator.onLine) { $('joinMsg').textContent = NO_NET; return Promise.resolve(null); }
+    var look = lastLook(), prog = EH.loadPartnerProgress() || {};
+    var prof = { id: EH.deviceId(), name: look.name || 'Explorer', avatar: look.avatar };
+    // Firebase refuses undefined, so only send the things this device has
+    if (prog.inv) prof.inv = prog.inv;
+    if (prog.tools) prof.tools = prog.tools;
+    if (typeof prog.torches === 'number') prof.torches = prog.torches;
+    $('joinMsg').textContent = 'Finding the game...';
+    return EH.netLoad().then(function (db) { return EH.joinRoom(db, code, prof); }).then(function (room) {
+      ui.hide('joinPanel'); $('joinMsg').textContent = '';
+      net = room; mode = 'guest'; mySlot = room.slot;
+      keepCode('emberlight_joincode', code);
+      begin(room.state, false);
+      return room.slot;
+    }).catch(function (err) { $('joinMsg').textContent = netError(err); console.warn('join', err && err.message); return null; });
+  }
+  $('hostBtn').addEventListener('click', function () { audio.unlock(); audio.play('click'); startHost(); });
+  $('joinBtn').addEventListener('click', function () {
+    audio.unlock(); audio.play('click');
+    needLook(function () {
+      ui.hide('title'); ui.show('joinPanel');
+      $('codeInput').value = lastCode('emberlight_joincode') || '';
+      $('joinMsg').textContent = navigator.onLine ? '' : NO_NET;
+      setTimeout(function () { $('codeInput').focus(); }, 50);
+    });
+  });
+  $('codeInput').addEventListener('input', function () { var v = EH.cleanCode(this.value).replace(/[0-9]/g, '').slice(0, 4); if (v !== this.value) this.value = v; });
+  $('codeInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') startJoin(this.value); });
+  $('joinGo').addEventListener('click', function () { audio.play('click'); startJoin($('codeInput').value); });
+  $('joinBack').addEventListener('click', function () { ui.hide('joinPanel'); refreshTitle(); ui.show('title'); });
 
   // ---------- finale ----------
   var finaleT = -1;
@@ -321,7 +476,23 @@
     if (!renderer) return;
     var dt = Math.min(0.1, engine().getDeltaTime() / 1000 || 0.016);
     var sim = playing && !paused && !ui.isOpen();
-    if (state && sim) {
+    if (state && playing && mode === 'host') {
+      // together: the world never stops for one player's menu; your own stick just rests
+      var hi = sim ? input.collect() : {}, hadPending = !!pending;
+      if (pending) { for (var hk in pending) hi[hk] = pending[hk]; pending = null; }
+      var byP = net.intents(); byP[0] = hi;
+      EH.step(state, { byPlayer: byP }, dt);
+      if (hadPending && !sim) ui.refreshCraft(state);
+    } else if (state && playing && mode === 'guest') {
+      var gi = sim ? input.collect() : {};
+      if (pending) { for (var gk in pending) gi[gk] = pending[gk]; pending = null; }
+      var gev = net.frame(gi, dt) || [];
+      for (var gj = 0; gj < gev.length; gj++) state.events.push(gev[gj]);
+      if (net.gotOwn) { net.gotOwn = false; if (ui.isOpen()) ui.refreshCraft(state); updateDownText(); }
+      if (net.waiting && !waitShown) { waitShown = true; ui.toast('Waiting for ' + state.players[0].name + '...', true); }
+      if (!net.waiting) waitShown = false;
+      if (net.ended) { var hn = state.players[0].name; toTitle(); $('loadMsg').textContent = hn + "'s game ended. Ask them to host again. Then tap Join."; return; }
+    } else if (state && sim) {
       var it = input.collect();
       if (pending) { for (var pk in pending) it[pk] = pending[pk]; pending = null; }
       EH.step(state, it, dt);
@@ -333,8 +504,10 @@
     }
     if (state && state.events.length) {
       var evs = state.events.splice(0, state.events.length);
+      if (mode === 'host') net.events(evs);
       for (var i = 0; i < evs.length; i++) handleEvent(evs[i]);
     }
+    if (mode === 'host' && net) { net.tick(dt); if (state.players[1] && state.players[1].down) updateRoomChip(); }
     if (finaleT >= 0 && state) {
       // sunrise sweep: time keeps moving into morning, camera rises
       finaleT += dt;
@@ -344,7 +517,7 @@
       state.gloam.alpha = Math.max(0, state.gloam.alpha - dt * 0.5);
       if (finaleT > 6 && $('winPanel').classList.contains('hidden')) { audio.play('win'); ui.show('winPanel'); }
     }
-    renderer.update(state, sim || finaleT >= 0 ? dt : 0.0001);
+    renderer.update(state, sim || mode !== 'solo' || finaleT >= 0 ? dt : 0.0001);
     renderer.scene.render();
     if (playing && (!ended || finaleT >= 0)) {
       ui.update(state, dt);
@@ -355,15 +528,16 @@
         rememberZoom(dt);
         saveTimer -= dt;
         // skip autosave while the fire is out at night, so Continue never loads into a lost night
-        if (saveTimer <= 0) { saveTimer = 30; if (!(state.camp.fuel <= 0 && EH.isNight(state))) EH.save(state); }
+        if (saveTimer <= 0) { saveTimer = 30; if (!(state.camp.fuel <= 0 && EH.isNight(state))) saveNow(); }
       }
     }
   }
 
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden && playing && !ended) { EH.save(state); if (!ui.isOpen()) { pause(); ui.open('pausePanel', resume); } }
+    if (document.hidden && playing && !ended) { saveNow(); if (!ui.isOpen()) { pause(); ui.open('pausePanel', resume); } }
   });
-  G.addEventListener('beforeunload', function () { if (playing && !ended && state) EH.save(state); });
+  // save first (a partner saves only their own things), then leave the room
+  G.addEventListener('beforeunload', function () { if (playing && !ended && state) saveNow(); if (net) endCoop(); });
 
   // ---------- debug hooks for automated checks (?debug=1) ----------
   if (debug) {
@@ -395,7 +569,21 @@
       fireOut: function () { state.camp.fuel = 0; state.camp.outTimer = C.FIRE_OUT_GRACE - 1; },
       toFinalDawn: function () { state.night = C.NIGHTS_TO_WIN; state.t = C.NIGHT_END - 0.0003; state.camp.fuel = 80; state.player.x = 0; state.player.z = 3; },
       quietGloam: function () { state.gloam.active = false; state.gloam.alpha = 0; },
-      openCraft: openCraft, openMap: openMap
+      openCraft: openCraft, openMap: openMap,
+      // v4: playing together
+      host: function (code, fresh) { if (fresh) EH.clearSave(); return startHost(code); },
+      join: function (code) { return startJoin(code); },
+      net: function () {
+        if (!state) return null;
+        return { mode: mode, slot: mySlot, code: net ? net.code : null, waiting: net ? !!net.waiting : false,
+          players: (state.players || [state.player]).map(function (p) { return p ? { name: p.name, x: p.x, z: p.z, hp: p.hp, ko: p.ko, down: !!p.down, gone: !!p.gone, reviveT: p.reviveT || 0, wood: p.inv.wood, axe: p.tools.axe } : null; }),
+          fuel: state.camp.fuel, store: state.camp.store, bench: state.camp.bench, drops: state.drops.length, t: state.t,
+          tags: renderer ? renderer.partnerCount() : 0, chip: $('roomChip').textContent, koText: $('koText').textContent, ko: !$('koPanel').classList.contains('hidden') };
+      },
+      knock: function (slot) { var p = state.players[slot || 0]; p.hp = -5; },
+      leave: function () { toTitle(); },
+      loadMsg: function () { return $('loadMsg').textContent; },
+      playing: function () { return playing; }
     };
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);

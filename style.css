@@ -295,3 +295,14 @@ input { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid rgba(
   .titlebox h1 { font-size: 36px; margin-top: 0; }
   .sub { margin: 4px 0 8px; }
 }
+
+/* ---------- v4: playing together ---------- */
+#togetherBox { margin-top: 10px; }
+#togetherBox .small { opacity: 0.85; margin-bottom: 4px; }
+.row2 { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.codein { font-size: 44px; letter-spacing: 14px; text-align: center; text-transform: uppercase; width: 260px; max-width: 80vw; padding: 6px 4px 6px 18px; border-radius: 12px; border: 3px solid #e0a95a; background: #fff8ea; color: #3a2414; font-weight: bold; display: block; margin: 8px auto; }
+.codebig { font-size: 72px; font-weight: bold; letter-spacing: 22px; text-align: center; color: #ffcf6e; margin: 6px 0 4px 22px; font-family: 'Arial Black', Arial, sans-serif; }
+.msg { min-height: 1.3em; color: #ffd3a0; text-align: center; }
+#roomChip { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: rgba(20,16,12,0.62); color: #fff; padding: 3px 12px; border-radius: 12px; font-size: 14px; pointer-events: none; white-space: nowrap; z-index: 5; }
+#pauseCode { margin-top: 8px; font-size: 16px; }
+@media (max-height: 430px) { .codebig { font-size: 52px; } .codein { font-size: 34px; } }

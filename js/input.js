@@ -179,6 +179,7 @@
           mx: fx * iy + rx * ix, mz: fz * iy + rz * ix,
           sprint: !!(keys.ShiftLeft || keys.ShiftRight || held.sprint),
           action: !!(edges.action || held.action),
+          tap: !!edges.action, hold: !!held.action,
           eat: !!edges.eat, cook: !!edges.cook, torch: !!edges.torch, sling: !!edges.sling, emote: !!edges.emote
         };
         edges = {};
