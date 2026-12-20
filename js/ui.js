@@ -32,8 +32,13 @@
     }
     // A phone sends a "click" after the finger lifts. If a menu just opened under the finger,
     // that click would press the menu button underneath (it closed Pause on tall phones). Ignore it.
+    // The X sits where the Craft button is, so on a slow device time alone is not enough (v4.1):
+    // a press that began before the window opened never counts inside the window.
+    var downAt = 0;
+    document.addEventListener('pointerdown', function () { downAt = performance.now(); }, true);
     document.addEventListener('click', function (e) {
-      if (openPanel && performance.now() - openedAt < 450 && e.target.closest && e.target.closest('.panel')) { e.stopPropagation(); e.preventDefault(); }
+      var early = performance.now() - openedAt < 450 || (e.isTrusted && e.detail > 0 && downAt <= openedAt);
+      if (openPanel && early && e.target.closest && e.target.closest('.panel')) { e.stopPropagation(); e.preventDefault(); }
     }, true);
     function close() {
       if (!openPanel) return;
@@ -41,6 +46,10 @@
     }
     Array.prototype.forEach.call(document.querySelectorAll('.panel .close'), function (b) {
       b.addEventListener('click', function () { close(); });
+    });
+    // windows with their own Back button: the X does the same thing
+    Array.prototype.forEach.call(document.querySelectorAll('.xbtn[data-back]'), function (b) {
+      b.addEventListener('click', function () { $(b.getAttribute('data-back')).click(); });
     });
 
     // ---------- toasts and tips ----------
@@ -301,7 +310,7 @@
       $('loreList').innerHTML = l;
       var st = s.stats;
       $('statsBox').innerHTML = 'Nights done: ' + Math.max(0, s.night - (EH.isNight(s) ? 1 : 0)) + ' &middot; Wood: ' + st.wood + ' &middot; Bunnies: ' + st.bunnies + ' &middot; Wolves: ' + st.wolves +
-        ' &middot; Chests: ' + st.chests + ' &middot; Knockouts: ' + st.kos + ' &middot; Walked: ' + Math.round(st.dist) + ' m &middot; Sun Shards: ' + s.player.inv.shards + '/5';
+        ' &middot; Chests: ' + st.chests + ' &middot; Knockouts: ' + st.kos + ' &middot; Walked: ' + Math.round(st.dist) + ' m &middot; Sun Shards: ' + EH.shardsFound(s) + '/5';
     }
 
     // ---------- tutorial hints (non-blocking bubble + arrow + glowing button) ----------

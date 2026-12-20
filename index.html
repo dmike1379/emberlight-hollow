@@ -102,6 +102,7 @@
 
 <!-- ===== Playing together (v4) ===== -->
 <div id="joinPanel" class="panel hidden"><div class="card">
+  <button class="xbtn" type="button" aria-label="Close" data-back="joinBack">&#10005;</button>
   <h2>Join a game</h2>
   <p>Type the 4 letters from your friend's screen.</p>
   <input id="codeInput" class="codein" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD">
@@ -112,6 +113,7 @@
   </div>
 </div></div>
 <div id="codePanel" class="panel hidden"><div class="card">
+  <button class="xbtn close" type="button" aria-label="Close">&#10005;</button>
   <h2>Your game code</h2>
   <div id="codeBig" class="codebig">----</div>
   <p>Tell your friend these 4 letters. They tap Join and type them in.</p>
@@ -122,6 +124,7 @@
 
 <!-- ===== Panels ===== -->
 <div id="avatarPanel" class="panel hidden"><div class="card avatar">
+  <button class="xbtn" type="button" aria-label="Close" data-back="avBack">&#10005;</button>
   <div class="avwrap">
     <div class="avleft">
       <canvas id="avatarCanvas"></canvas>
@@ -144,6 +147,7 @@
 </div></div>
 
 <div id="howPanel" class="panel hidden"><div class="card">
+  <button class="xbtn close" type="button" aria-label="Close">&#10005;</button>
   <h2>How to play</h2>
   <ol>
     <li>The fire is your home. Inside the glowing ring, you are safe.</li>
@@ -158,17 +162,17 @@
     <li>Make it through 10 nights to win!</li>
   </ol>
   <p class="small">Keys: W A S D walk. Shift run. E act. Q eat. F cook. T torch. R sling. C craft. M map. J book. G wave. Esc pause. Drag the mouse to look.<br>Phone: left thumb walks. Drag on the right to look. Buttons are on the right.</p>
-  <button class="btn close">Got it</button>
 </div></div>
 
 <div id="craftPanel" class="panel hidden"><div class="card wide">
+  <button class="xbtn close" type="button" aria-label="Close">&#10005;</button>
   <h2>Craft</h2>
   <div id="craftWhere" class="small"></div>
   <div id="craftList"></div>
-  <button class="btn close">Close</button>
 </div></div>
 
 <div id="sackPanel" class="panel hidden"><div class="card wide">
+  <button class="xbtn close" type="button" aria-label="Close">&#10005;</button>
   <h2 id="sackTitle">Sack</h2>
   <div id="sackInfo" class="small"></div>
   <div id="sackSlots" class="slots"></div>
@@ -177,41 +181,41 @@
     <button class="btn small" id="storeIn">Put it all in the box</button>
     <div id="boxSlots" class="slots"></div>
   </div>
-  <button class="btn close">Close</button>
 </div></div>
 
 <div id="tradePanel" class="panel hidden"><div class="card wide">
+  <button class="xbtn close" type="button" aria-label="Close">&#10005;</button>
   <h2>Bramble's Cart</h2>
   <p class="small">Hello, friend! I trade fair. Pick a card.</p>
   <div id="tradeList"></div>
-  <button class="btn close">Bye, Bramble!</button>
 </div></div>
 
 <div id="mapPanel" class="panel hidden"><div class="card map">
+  <button class="xbtn close" type="button" aria-label="Close">&#10005;</button>
   <canvas id="bigmap" width="520" height="520"></canvas>
   <div class="mapside">
     <h2>Map</h2>
     <div class="small legend"><span><i class="lg camp"></i>Fire</span><span><i class="lg chest"></i>Chest</span><span><i class="lg stone"></i>Stone</span><span><i class="lg shard"></i>Sun Shard</span><span><i class="lg den"></i>Wolf home</span><span><i class="lg you"></i>You</span></div>
-    <button class="btn close">Close</button>
   </div>
 </div></div>
 
 <div id="journalPanel" class="panel hidden"><div class="card wide">
+  <button class="xbtn close" type="button" aria-label="Close">&#10005;</button>
   <h2>My Book</h2>
   <h3>Treasures</h3><div id="keepGrid"></div>
   <h3>Whisper Stones</h3><ol id="loreList"></ol>
   <h3>Stats</h3><div id="statsBox" class="small"></div>
-  <button class="btn close">Close</button>
 </div></div>
 
 <div id="lorePanel" class="panel hidden"><div class="card">
+  <button class="xbtn close" type="button" aria-label="Close">&#10005;</button>
   <h2>Whisper Stone</h2>
   <p id="loreText" class="lore"></p>
   <p id="loreHint" class="small"></p>
-  <button class="btn close">Close</button>
 </div></div>
 
 <div id="pausePanel" class="panel hidden"><div class="card">
+  <button class="xbtn close" type="button" aria-label="Close">&#10005;</button>
   <h2>Paused</h2>
   <div class="grid2">
     <button class="btn primary close">Play</button>

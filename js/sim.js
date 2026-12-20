@@ -29,6 +29,21 @@
     return n;
   };
   EH.capacity = function (s) { return EH.SACK_CAP[Math.min(3, s.player.tools.pack || 1)]; };
+  // ---------- Sun Shards belong to the whole team (v4.1) ----------
+  // The forest holds exactly 5, so the opened iron chests are the one true count.
+  EH.shardsFound = function (s) {
+    var n = 0;
+    s.world.shardChests.forEach(function (c) { if (c.opened) n++; });
+    return n;
+  };
+  EH.teamHasLantern = function (s) {
+    return s.camp.lanternPlaced || EH.activePlayers(s).some(function (p) { return p.tools.lantern; });
+  };
+  // every sack shows the team's count; it is used up once the Dawn Lantern is made
+  function shareShards(s) {
+    var n = EH.teamHasLantern(s) ? 0 : EH.shardsFound(s);
+    EH.activePlayers(s).forEach(function (p) { p.inv.shards = n; });
+  }
   EH.canAfford = function (s, cost) {
     for (var k in cost) if ((s.player.inv[k] || 0) < cost[k]) return false;
     return true;
@@ -39,7 +54,7 @@
     r = EH.recipeView(s, r);
     if (r.kind === 'tier' && r.level >= r.max) return 'max';
     if (r.kind === 'tool' && p.tools[r.id]) return 'owned';
-    if (r.kind === 'lantern' && (p.tools.lantern || s.camp.lanternPlaced)) return 'owned';
+    if (r.kind === 'lantern' && EH.teamHasLantern(s)) return 'owned';
     if (r.kind === 'camp') {
       var lvl = r.id === 'chest' ? (s.camp.chest ? 1 : 0) : s.camp[r.id];
       if (lvl >= r.max) return 'max';
@@ -318,11 +333,15 @@
         break;
       case 'shardchest':
         o.opened = true; s.stats.chests++;
-        p.inv.shards++;
+        shareShards(s);
         EH.dropItem(s, 'iron', 1, o.x + 1, o.z);
         ev(s, 'shard', { x: o.x, z: o.z });
-        ev(s, 'toast', { text: 'A Sun Shard! (' + p.inv.shards + ' of 5)', long: true });
-        if (p.inv.shards >= 5) ev(s, 'toast', { text: 'All 5 Shards! Make the Dawn Lantern.', long: true });
+        var found = EH.shardsFound(s), team = EH.activePlayers(s);
+        team.forEach(function (q) {
+          var pid = team.length > 1 ? q.slot : undefined;
+          ev(s, 'toast', { text: (q === p ? 'A Sun Shard!' : p.name + ' found a Sun Shard!') + ' (' + found + ' of 5)', long: true, pid: pid });
+          if (found >= 5) ev(s, 'toast', { text: 'All 5 Shards! Make the Dawn Lantern.', long: true, pid: pid });
+        });
         break;
       case 'stone':
         if (!o.read) { o.read = true; s.found.lore.push(o.idx); }
@@ -384,7 +403,7 @@
     if (r.kind === 'tier') { if (r.id === 'bench') s.camp.bench = v.next; else s.player.tools[r.id] = v.next; ev(s, 'craft', { id: r.id, level: v.next }); ev(s, 'toast', { text: 'You made: ' + v.name + '! Power ' + v.next }); return; }
     if (r.kind === 'tool') s.player.tools[r.id] = true;
     else if (r.kind === 'torch') s.player.torches++;
-    else if (r.kind === 'lantern') s.player.tools.lantern = true;
+    else if (r.kind === 'lantern') { s.player.tools.lantern = true; shareShards(s); }
     else if (r.id === 'chest') s.camp.chest = true;
     else s.camp[r.id]++;
     ev(s, 'craft', { id: r.id }); ev(s, 'toast', { text: 'You made: ' + r.name });
@@ -855,6 +874,7 @@
     dt = Math.min(dt, 0.1);
     it = it || {};
     var list = EH.ensurePlayers(s), me = s.player;
+    shareShards(s);
     s.playTime += dt;
     advanceTime(s, dt);
     if (s.won) return;

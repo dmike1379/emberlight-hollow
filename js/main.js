@@ -142,7 +142,7 @@
       input.on('journal', function () { if (editor.isOpen()) return; if (playing && !ui.isOpen()) { pause(); ui.openJournal(state, resume); } else if (ui.openName() === 'journalPanel') ui.close(); });
       input.on('pause', function () {
         if (!playing || editor.isOpen()) return;
-        if (ui.isOpen()) ui.close(); else { pause(); ui.open('pausePanel', resume); }
+        closeOrPause();
       });
     }
     input.cam.yaw = 0; input.cam.pitch = 0.42; input.setZoom(settings.zoom || (mobile ? 9.5 : 8.5));
@@ -150,6 +150,7 @@
     if (mobile || ('ontouchstart' in G && navigator.maxTouchPoints > 0)) ui.setTouch(true);
     ui.show('hud');
     playing = true; paused = false; ended = false; koShown = false; saveTimer = 30;
+    guardBack();
     input.setEnabled(true);
     setTimeout(function () { $('fade').style.opacity = 0; }, 150);
     closeHint(); hintGap = 1.5; updatePauseLabels(); favoriteLabel(); checkRotate(); applySettings();
@@ -180,6 +181,15 @@
 
   function pause() { paused = true; if (input) input.setEnabled(false); updatePauseLabels(); }
   function resume() { paused = false; if (input) input.setEnabled(true); }
+  function closeOrPause() { if (ui.isOpen()) ui.close(); else { pause(); ui.open('pausePanel', resume); } }
+  // The Back button (or back swipe) closes a window, like the X. It never drops you out of the game.
+  function guardBack() { try { if (!(history.state && history.state.emberlight)) history.pushState({ emberlight: 1 }, ''); } catch (e) { /* ignore */ } }
+  G.addEventListener('popstate', function () {
+    if (!playing && !editor.isOpen()) return;
+    guardBack();
+    if (editor.isOpen()) $('avBack').click();
+    else if (!ended) closeOrPause();
+  });
   function openCraft() {
     pause();
     ui.openCraft(state, function (id) { queue({ craft: id }); }, function (dir) { queue({ store: dir }); }, resume);

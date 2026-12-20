@@ -1,6 +1,6 @@
 /* Emberlight Hollow service worker: cache first, so the game plays offline after the first load.
    Bump VERSION whenever any game file changes, or players keep the old copy. */
-const VERSION = 'v3';
+const VERSION = 'v4';
 const PREFIX = 'emberlight-';
 const CACHE = PREFIX + VERSION;
 const BABYLON = 'https://cdn.jsdelivr.net/npm/babylonjs@9.40.0/babylon.js';

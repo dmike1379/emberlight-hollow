@@ -167,6 +167,13 @@ body.touch #toasts { bottom: calc(96px + var(--sb)); }
 .card.wide { max-width: 860px; }
 .card.center { text-align: center; }
 .card h2 { margin: 0 0 8px; color: #ffc46b; letter-spacing: 1px; }
+/* the X: always in the upper right corner, even when the window scrolls */
+.card { position: relative; }
+.xbtn { position: sticky; top: 0; float: right; z-index: 5; width: 44px; height: 44px; margin: 0 -8px 4px 10px; padding: 0; border-radius: 12px; border: 1px solid rgba(255,190,110,0.6);
+  background: #3a2412; color: #ffe2b8; font-size: 20px; font-weight: bold; line-height: 1; cursor: pointer; }
+.xbtn:hover { background: #7a3d14; }
+.card.map .xbtn, .card.avatar .xbtn { position: absolute; top: 8px; right: 8px; margin: 0; }
+.card.map .mapside h2, .card.avatar .avright > h2 { padding-right: 48px; }
 .card h3 { margin: 12px 0 6px; color: #ffd9a0; font-size: 15px; }
 .card ol { padding-left: 22px; line-height: 1.45; margin: 6px 0; }
 .btn { display: block; width: 100%; margin: 8px 0 0; padding: 11px; min-height: 44px; border-radius: 12px; border: 1px solid rgba(255,190,110,0.5); background: rgba(255,170,80,0.12); color: #f7e6cc; font-size: 16px; cursor: pointer; }
@@ -226,7 +233,7 @@ input { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid rgba(
 }
 /* map: stack on portrait */
 @media (orientation: portrait) {
-  .card.map { flex-direction: column; }
+  .card.map { flex-direction: column; padding-top: 60px; }
   #bigmap { width: min(86vw, calc(var(--vh) - 260px)); height: min(86vw, calc(var(--vh) - 260px)); }
   .legend { flex-direction: row; flex-wrap: wrap; gap: 4px 12px; }
 }
