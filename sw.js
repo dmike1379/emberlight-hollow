@@ -1,13 +1,13 @@
 /* Emberlight Hollow service worker: cache first, so the game plays offline after the first load.
    Bump VERSION whenever any game file changes, or players keep the old copy. */
-const VERSION = 'v4.2';
+const VERSION = 'v4.3';
 const PREFIX = 'emberlight-';
 const CACHE = PREFIX + VERSION;
 const BABYLON = 'https://cdn.jsdelivr.net/npm/babylonjs@9.40.0/babylon.js';
 const CORE = ['./', 'index.html', 'style.css', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png',
   'js/core.js', 'js/sim.js', 'js/hints.js', 'js/avatar.js', 'js/render.js', 'js/audio.js',
-  'js/ui.js', 'js/avatar_ui.js', 'js/input.js', 'js/firebase_config.js', 'js/net.js', 'js/totown.js', 'js/main.js'];
+  'js/ui.js', 'js/avatar_ui.js', 'js/input.js', 'js/firebase_config.js', 'js/net.js', 'js/totown.js', 'js/playrec.js', 'js/film.js', 'js/main.js'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)
