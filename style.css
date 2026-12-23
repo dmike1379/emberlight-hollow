@@ -313,3 +313,9 @@ input { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid rgba(
 #roomChip { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: rgba(20,16,12,0.62); color: #fff; padding: 3px 12px; border-radius: 12px; font-size: 14px; pointer-events: none; white-space: nowrap; z-index: 5; }
 #pauseCode { margin-top: 8px; font-size: 16px; }
 @media (max-height: 430px) { .codebig { font-size: 52px; } .codein { font-size: 34px; } }
+
+/* ---------- v4.2: back to Cutesy Town (only with ?from=town) ---------- */
+.btn.town { background: linear-gradient(180deg, #7a56d8, #43308f); border-color: #c7b2ff; color: #fff; font-weight: bold; animation: townGlow 2.4s ease-in-out infinite; }
+.btn.town:hover { background: linear-gradient(180deg, #8a66e8, #4f3aa3); }
+@keyframes townGlow { 50% { box-shadow: 0 0 16px 4px rgba(150,120,255,0.75), 0 0 4px 1px rgba(120,230,220,0.6); } }
+#townBtn { margin-top: 12px; }

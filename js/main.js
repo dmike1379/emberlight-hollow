@@ -22,6 +22,16 @@
     if (mode === 'guest') { EH.savePartnerProgress(state.player); return; }
     EH.save(state, key);
   }
+  // v4.2: opened from Cutesy Town (?from=town): a portal at camp and Back to town buttons (totown.js)
+  var TOWN = EH.TOWN || { on: false }, portal = null, townAsk = { asking: false, held: false }, townGone = false;
+  function goTown() {
+    if (townGone) return; townGone = true;
+    audio.play('click');
+    if (playing && !ended && state) saveNow();      // the same save as "Save and quit"
+    endCoop();
+    ui.close(); $('fade').style.opacity = 1;
+    EH.goTo(EH.townUrl());
+  }
   function queue(o) { pending = pending || {}; for (var k in o) pending[k] = o[k]; }
 
   // ---------- engine check ----------
@@ -101,6 +111,12 @@
   $('howBtn2').addEventListener('click', function () { ui.open('howPanel', function () { ui.open('pausePanel', resume); }); });
   $('soundBtn').addEventListener('click', function () { audio.setMuted(!audio.isMuted()); $('soundBtn').textContent = 'Sound: ' + (audio.isMuted() ? 'off' : 'on'); });
   $('quitBtn').addEventListener('click', function () { saveNow(); toTitle(); });
+  if (TOWN.on) {
+    ui.show('townBtn'); ui.show('townBtn2');
+    $('townBtn').addEventListener('click', function () { audio.unlock(); goTown(); });
+    $('townBtn2').addEventListener('click', goTown);
+    $('townGo').addEventListener('click', goTown);
+  }
   $('retryBtn').addEventListener('click', function () {
     var s = EH.load(C.CHECKPOINT_KEY) || EH.load();
     ui.close(); ui.hide('overPanel');
@@ -128,8 +144,10 @@
     $('loadMsg').textContent = '';
     $('fade').style.opacity = 1;
     if (renderer) { renderer.dispose(); renderer = null; }
+    portal = null; townAsk = { asking: false, held: false };
     try {
       renderer = EH.createRenderer(canvas, state, { mobile: mobile });
+      if (TOWN.on) portal = EH.buildTownPortal(renderer.scene, state.seed);
     } catch (err) {
       $('errorText').textContent = 'The game cannot start on this device. (' + (err && err.message) + ')';
       ui.show('errorPanel'); console.error(err); return;
@@ -162,6 +180,7 @@
       ui.toast('Welcome back, ' + state.player.name + '!', true);
     }
     updateRoomChip();
+    if (portal) ui.toast('The glowing portal at camp goes back to town.', true);
     $('retryBtn').classList.toggle('hidden', mode === 'guest');
     if (mode === 'host') { pause(); showCode(); }
     engine().runRenderLoop(frame);
@@ -174,6 +193,7 @@
     endCoop();
     playing = false; paused = false;
     if (renderer) { renderer.dispose(); renderer = null; }
+    portal = null;
     if (input) input.setEnabled(false);
     ui.close(); ui.hide('hud'); closeHint(); ui.hide('koPanel');
     refreshTitle(); ui.show('title');
@@ -527,6 +547,13 @@
       state.gloam.alpha = Math.max(0, state.gloam.alpha - dt * 0.5);
       if (finaleT > 6 && $('winPanel').classList.contains('hidden')) { audio.play('win'); ui.show('winPanel'); }
     }
+    if (portal) {
+      portal.update(dt);
+      if (sim && !ended && !state.player.down && EH.townPortalCheck(state.player, townAsk)) {
+        townAsk.asking = true; pause();
+        ui.open('townPanel', function () { townAsk.asking = false; townAsk.held = true; resume(); });
+      }
+    }
     renderer.update(state, sim || mode !== 'solo' || finaleT >= 0 ? dt : 0.0001);
     renderer.scene.render();
     if (playing && (!ended || finaleT >= 0)) {
@@ -593,7 +620,8 @@
       knock: function (slot) { var p = state.players[slot || 0]; p.hp = -5; },
       leave: function () { toTitle(); },
       loadMsg: function () { return $('loadMsg').textContent; },
-      playing: function () { return playing; }
+      playing: function () { return playing; },
+      town: function () { return { on: !!TOWN.on, url: TOWN.on ? EH.townUrl() : null, portal: !!portal, asking: ui.openName() === 'townPanel', held: townAsk.held, gone: townGone }; }
     };
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);

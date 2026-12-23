@@ -96,6 +96,7 @@
       </div>
     </div>
     <button id="howBtn" class="btn ghost">How to play</button>
+    <button id="townBtn" class="btn town hidden">Back to town</button>
     <div id="loadMsg" class="small"></div>
   </div>
 </div>
@@ -227,8 +228,17 @@
     <button class="btn" id="invertBtn">Flip look: off</button>
     <button class="btn" id="howBtn2">How to play</button>
     <button class="btn ghost" id="quitBtn">Save and quit</button>
+    <button class="btn town hidden" id="townBtn2">Back to town</button>
   </div>
   <div id="pauseCode" class="small center hidden"></div>
+</div></div>
+
+<div id="townPanel" class="panel hidden"><div class="card center">
+  <button class="xbtn close" type="button" aria-label="Close">&#10005;</button>
+  <h2>Back to town?</h2>
+  <p>The portal goes home to the town. Your game is saved first, so you can come back any time.</p>
+  <button class="btn town" id="townGo">Yes, back to town!</button>
+  <button class="btn ghost close">Stay here</button>
 </div></div>
 
 <div id="koPanel" class="panel hidden dim"><div class="card center">
@@ -268,6 +278,7 @@
 <script src="js/input.js"></script>
 <script src="js/firebase_config.js"></script>
 <script src="js/net.js"></script>
+<script src="js/totown.js"></script>
 <script src="js/main.js"></script>
 <script>
 /* Offline install (PWA). Skipped inside frames (claude.ai refuses service workers) and on plain http,
