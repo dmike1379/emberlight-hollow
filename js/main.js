@@ -414,8 +414,9 @@
       ? 'The sun comes up. The Lantern shines gold. The Gloam turns into mist and is gone. The forest is safe now. You did it, ' + state.player.name + '!'
       : 'The sun comes up. The Gloam runs far away. You kept the fire going, ' + state.player.name + '! Next time, find all 5 Sun Shards. Then the Gloam goes away for good.';
     var st = state.stats;
-    $('winStats').innerHTML = 'Wood: ' + st.wood + ' &middot; Bunnies: ' + st.bunnies + ' &middot; Wolves: ' + st.wolves + ' &middot; Chests: ' + st.chests +
-      ' &middot; Treasures: ' + state.found.keepsakes.length + '/' + EH.KEEPSAKES.length + ' &middot; Stones read: ' + state.found.lore.length + '/7 &middot; Knocked out: ' + st.kos +
+    var e = EH.escapeHtml;
+    $('winStats').innerHTML = 'Wood: ' + e(st.wood) + ' &middot; Bunnies: ' + e(st.bunnies) + ' &middot; Wolves: ' + e(st.wolves) + ' &middot; Chests: ' + e(st.chests) +
+      ' &middot; Treasures: ' + e(state.found.keepsakes.length) + '/' + EH.KEEPSAKES.length + ' &middot; Stones read: ' + e(state.found.lore.length) + '/7 &middot; Knocked out: ' + e(st.kos) +
       ' &middot; Time played: ' + Math.round(state.playTime / 60) + ' min';
   }
 

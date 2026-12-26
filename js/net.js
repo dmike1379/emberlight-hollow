@@ -23,6 +23,30 @@
   function dist(ax, az, bx, bz) { var dx = ax - bx, dz = az - bz; return Math.sqrt(dx * dx + dz * dz); }
   function now() { return (G.performance && performance.now) ? performance.now() : Date.now(); }
 
+  // ---------- cleaning what arrives from the room (never trust it: it ends up on screen) ----------
+  function num(v) { v = +v; return isFinite(v) ? v : 0; }            // any number, else 0
+  function int(v) { return Math.floor(num(v)); }                       // whole number, else 0
+  function text(v, max) { return (typeof v === 'string' ? v : v == null ? '' : String(v)).slice(0, max || 14); }
+  function ints(a) { return Array.isArray(a) ? a.map(int) : []; }
+  function counts(o) { var r = {}; o = o || {}; EH.ITEM_KEYS.forEach(function (k) { r[k] = Math.max(0, int(o[k])); }); return r; }
+  var clean = EH.netClean = {
+    num: num, int: int, text: text,
+    camp: function (c) { return { ring: int(c.ring), posts: int(c.posts), bench: int(c.bench), store: c.store ? counts(c.store) : null, lp: !!c.lp, out: num(c.out) }; },
+    drops: function (list) {
+      return (Array.isArray(list) ? list : []).filter(function (a) { return Array.isArray(a) && EH.ITEM_KEYS.indexOf(a[1]) >= 0; })
+        .map(function (a) { return { id: int(a[0]), item: a[1], n: int(a[2]), x: num(a[3]) / 10, z: num(a[4]) / 10 }; });
+    },
+    game: function (g) {
+      var st = {}, k, s0 = g.st || {};
+      for (k in s0) if (Object.prototype.hasOwnProperty.call(s0, k)) st[k] = num(s0[k]);
+      return { day: int(g.day), night: int(g.night), won: !!g.won, over: g.over ? text(g.over, 20) : null, end: g.end ? text(g.end, 20) : null,
+        un: (Array.isArray(g.un) ? g.un : []).filter(function (u) { return Object.prototype.hasOwnProperty.call(EH.UNLOCK_COLORS, u); }),
+        fk: ints(g.fk), fl: ints(g.fl), st: g.st ? st : null };
+    },
+    tools: function (t) { t = t || {}; return { axe: int(t.axe), spear: int(t.spear), pack: Math.max(1, int(t.pack)), sling: !!t.sling, cloak: !!t.cloak, lantern: !!t.lantern }; },
+    player: function (o) { return { slot: int(o.slot), n: text(o.n) || 'Explorer', av: o.av, tl: ints(o.tl) }; }
+  };
+
   EH.makeCode = function () {
     var c = '';
     for (var i = 0; i < 4; i++) c += LETTERS.charAt(Math.floor(Math.random() * LETTERS.length));
@@ -188,6 +212,7 @@
       var pRef = ref.child('p');
       var onP = function (sn) {
         var slot = +sn.key, v = sn.val() || {}, prof = v.j || {};
+        if (prof.name != null) prof.name = text(prof.name);
         if (!(slot >= 1 && slot < C.MAX_PLAYERS)) return;
         var cur = state.players[slot];
         if (cur && cur.id === prof.id && prof.id) {
@@ -339,7 +364,7 @@
         EH.cleanProgress(profile, me);
         me.x = slot * 1.5; me.z = 3.2;
         state.players = []; state.players[slot] = me;
-        state.players[0] = EH.makePlayer({ name: r.h.n }); state.players[0].slot = 0;
+        state.players[0] = EH.makePlayer({ name: text(r.h.n) }); state.players[0].slot = 0;
         state.flags.hintsOff = true;
         state.bunnies.forEach(function (b) { b.dead = 1; }); state.wolves.forEach(function (w) { w.dead = 1; });
         var mine = ['p/', 'i/', 'q/', 'e/', 'm/'].map(function (k) { return ref.child(k + slot); });
@@ -366,11 +391,11 @@
           api.hostAlive = alive; if (alive) goneT = 0;
         });
         on('s', 'value', function (sn) { var v = sn.val(); if (typeof v === 'string') { try { gotSnap(JSON.parse(v)); } catch (e) { /* skip a bad one */ } } });
-        on('w/c', 'value', function (sn) { var c = sn.val(); if (!c) return; var k = state.camp; k.ring = c.ring; k.posts = c.posts; k.bench = c.bench; k.store = c.store || k.store; k.lanternPlaced = !!c.lp; k.outTimer = c.out || 0; });
-        on('w/d', 'value', function (sn) { var v = sn.val(); if (typeof v !== 'string') return; try { state.drops = JSON.parse(v).map(function (a) { return { id: a[0], item: a[1], n: a[2], x: a[3] / 10, z: a[4] / 10 }; }); } catch (e) { /* skip */ } });
+        on('w/c', 'value', function (sn) { var c = sn.val(); if (!c) return; c = clean.camp(c); var k = state.camp; k.ring = c.ring; k.posts = c.posts; k.bench = c.bench; k.store = c.store || k.store; k.lanternPlaced = c.lp; k.outTimer = c.out; });
+        on('w/d', 'value', function (sn) { var v = sn.val(); if (typeof v !== 'string') return; try { state.drops = clean.drops(JSON.parse(v)); } catch (e) { /* skip */ } });
         on('w/x', 'value', function (sn) { var v = sn.val(); if (typeof v !== 'string') return; try { applyWorldBits(state, JSON.parse(v)); } catch (e) { /* skip */ } });
         on('w/g', 'value', function (sn) {
-          var g = sn.val(); if (!g) return;
+          var g = sn.val(); if (!g) return; g = clean.game(g);
           state.day = g.day; state.night = g.night; state.unlocks = g.un || []; state.found.keepsakes = g.fk || []; state.found.lore = g.fl || [];
           if (g.st) state.stats = g.st;
           if (g.won && !state.won) { state.won = true; state.ending = g.end; api.events.push({ type: 'win', ending: g.end }); }
@@ -380,23 +405,25 @@
           var v = sn.val(); if (typeof v !== 'string') return;
           var list; try { list = JSON.parse(v); } catch (e) { return; }
           var seen = {};
+          if (!Array.isArray(list)) return;
           list.forEach(function (o) {
+            if (!o) return; o = clean.player(o);
             seen[o.slot] = 1;
             if (o.slot === slot) return;
             var p = state.players[o.slot];
             if (!p) { p = state.players[o.slot] = EH.makePlayer({ name: o.n, avatar: o.av }); p.slot = o.slot; p.x = o.slot * 1.5; p.z = 3.2; }
             p.name = o.n; p.avatar = EH.normalizeAvatar(o.av); p.gone = false;
-            p.tools.axe = o.tl[0]; p.tools.spear = o.tl[1]; p.tools.pack = o.tl[2]; p.tools.lantern = !!o.tl[3];
+            p.tools.axe = o.tl[0] || 0; p.tools.spear = o.tl[1] || 0; p.tools.pack = o.tl[2] || 1; p.tools.lantern = !!o.tl[3];
           });
           state.players.forEach(function (p, i) { if (p && i !== slot && !seen[i]) p.gone = true; });
         });
         on('m/' + slot, 'value', function (sn) {
           var m = sn.val(); if (!m) return;
-          EH.ITEM_KEYS.forEach(function (k) { me.inv[k] = (m.inv && m.inv[k]) || 0; });
-          if (m.tools) for (var k in m.tools) me.tools[k] = m.tools[k];
-          me.torches = m.tc || 0; me.torch = m.torch || 0; me.hp = m.hp; me.food = m.food; me.warm = m.warm;
-          me.ko = m.ko ? 1 : 0; me.down = !!m.down; me.reviveT = (m.rv || 0) / 10; me.sick = m.sick ? 1 : 0; me.hurt = m.hurt ? 0.3 : 0;
-          if ((m.tp || 0) > lastTp) { lastTp = m.tp; me.x = m.x / 10; me.z = m.z / 10; }
+          var inv = counts(m.inv); EH.ITEM_KEYS.forEach(function (k) { me.inv[k] = inv[k]; });
+          if (m.tools) { var tl = clean.tools(m.tools); for (var k in tl) me.tools[k] = tl[k]; }
+          me.torches = int(m.tc); me.torch = num(m.torch); me.hp = num(m.hp); me.food = num(m.food); me.warm = num(m.warm);
+          me.ko = m.ko ? 1 : 0; me.down = !!m.down; me.reviveT = num(m.rv) / 10; me.sick = m.sick ? 1 : 0; me.hurt = m.hurt ? 0.3 : 0;
+          if (num(m.tp) > lastTp) { lastTp = num(m.tp); me.x = num(m.x) / 10; me.z = num(m.z) / 10; }
           api.gotOwn = true;
         });
         on('e/' + slot, 'child_added', function (sn) {

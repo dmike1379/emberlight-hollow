@@ -9,6 +9,9 @@
   var ITEM_COL = { wood: '#a0703f', stone: '#9a9a9a', berries: '#c8284a', mushroom: '#b08a5a', redcap: '#e33', meat: '#e07a7a', cooked: '#b5651d', fur: '#d9c7a6', pelt: '#7a7a80', iron: '#6f8fa8', shards: '#ffd54a' };
   var TOOL_NAMES = { axe: 'Axe', spear: 'Spear', sling: 'Sling', cloak: 'Cloak', pack: 'Sack', lantern: 'Dawn Lantern' };
   // filled gold stars for the tier you have, dim ones for the rest (a hollow star looks filled at small sizes)
+  // text that came from another player (names, counts) goes on screen as plain text, never as code
+  function esc(v) { return String(v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  EH.escapeHtml = esc;
   function stars(n, max) { var t = ''; for (var i = 1; i <= max; i++) t += i <= n ? '\u2605' : '<span class="dim">\u2605</span>'; return t; }
   EH.stars = stars;
   EH.COLORS = ['#d9534f', '#f08a24', '#f2c12e', '#5cb85c', '#2bb3a3', '#3b82f6', '#8b5cf6', '#e75ea8'];
@@ -184,7 +187,7 @@
         var n = p.inv[k];
         if (n > 0) {
           var fl = lastInv[k] !== undefined && n > lastInv[k] ? ' flash' : '';
-          html += '<div class="chip' + fl + '"><i style="background:' + ITEM_COL[k] + '"></i>' + EH.ITEMS[k] + ' ' + n + '</div>';
+          html += '<div class="chip' + fl + '"><i style="background:' + ITEM_COL[k] + '"></i>' + EH.ITEMS[k] + ' ' + esc(n) + '</div>';
         }
       });
       if (p.torches > 0) html += '<div class="chip"><i style="background:#ff8a2a"></i>Torch ' + p.torches + '</div>';
@@ -202,7 +205,7 @@
         promptTimer = 0.12;
         var tg = p.ko > 0 ? null : EH.findTarget(s), txt = '';
         var key = touch ? 'ACT' : 'E';
-        if (tg) txt = '<b>' + key + '</b> ' + tg.label;
+        if (tg) txt = '<b>' + key + '</b> ' + esc(tg.label);
         if (p.inv.meat > 0 && Math.hypot(p.x, p.z) < 4 && s.camp.fuel > 0) txt += (txt ? ' &nbsp; ' : '') + '<b>' + (touch ? 'Cook' : 'F') + '</b> Cook meat';
         if (cache.prompt !== txt) { cache.prompt = txt; $('prompt').innerHTML = txt; $('prompt').classList.toggle('hidden', !txt); }
       }
@@ -227,10 +230,10 @@
         var cost = '';
         for (var k in r.cost) {
           var have = s.player.inv[k] || 0;
-          cost += '<span class="' + (have >= r.cost[k] ? 'ok' : 'no') + '">' + EH.ITEMS[k] + ' ' + have + '/' + r.cost[k] + '</span>';
+          cost += '<span class="' + (have >= r.cost[k] ? 'ok' : 'no') + '">' + EH.ITEMS[k] + ' ' + esc(have) + '/' + r.cost[k] + '</span>';
         }
         var lvl = '';
-        if (r.kind === 'camp' && r.max > 1) lvl = ' (' + s.camp[r.id] + '/' + r.max + ')';
+        if (r.kind === 'camp' && r.max > 1) lvl = ' (' + esc(s.camp[r.id]) + '/' + r.max + ')';
         var power = '';
         if (r.kind === 'tier') {
           var shown = st === 'max' ? r.level : r.next;
@@ -271,7 +274,7 @@
       $('sackSlots').innerHTML = html;
       $('boxBox').classList.toggle('hidden', !atBox);
       var bh = '';
-      EH.ITEM_KEYS.forEach(function (k) { var n = s.camp.store[k]; if (n) bh += '<div class="slot full"><i style="background:' + ITEM_COL[k] + '"></i><div>' + EH.ITEMS[k] + '</div><b>' + n + '</b><button data-take="' + k + '">Take</button></div>'; });
+      EH.ITEM_KEYS.forEach(function (k) { var n = s.camp.store[k]; if (n) bh += '<div class="slot full"><i style="background:' + ITEM_COL[k] + '"></i><div>' + EH.ITEMS[k] + '</div><b>' + esc(n) + '</b><button data-take="' + k + '">Take</button></div>'; });
       $('boxSlots').innerHTML = bh || '<div class="small">The box is empty.</div>';
       Array.prototype.forEach.call($('sackPanel').querySelectorAll('button[data-drop]'), function (b) {
         b.addEventListener('click', function () { if (sackCb) sackCb({ drop: b.getAttribute('data-drop'), dropN: +b.getAttribute('data-n') }); });
@@ -309,8 +312,8 @@
       for (var i = 0; i < EH.LORE.length; i++) l += '<li>' + (s.found.lore.indexOf(i) >= 0 ? EH.LORE[i] : '<span class="small">Not found yet.</span>') + '</li>';
       $('loreList').innerHTML = l;
       var st = s.stats;
-      $('statsBox').innerHTML = 'Nights done: ' + Math.max(0, s.night - (EH.isNight(s) ? 1 : 0)) + ' &middot; Wood: ' + st.wood + ' &middot; Bunnies: ' + st.bunnies + ' &middot; Wolves: ' + st.wolves +
-        ' &middot; Chests: ' + st.chests + ' &middot; Knockouts: ' + st.kos + ' &middot; Walked: ' + Math.round(st.dist) + ' m &middot; Sun Shards: ' + EH.shardsFound(s) + '/5';
+      $('statsBox').innerHTML = 'Nights done: ' + esc(Math.max(0, s.night - (EH.isNight(s) ? 1 : 0))) + ' &middot; Wood: ' + esc(st.wood) + ' &middot; Bunnies: ' + esc(st.bunnies) + ' &middot; Wolves: ' + esc(st.wolves) +
+        ' &middot; Chests: ' + esc(st.chests) + ' &middot; Knockouts: ' + esc(st.kos) + ' &middot; Walked: ' + Math.round(st.dist) + ' m &middot; Sun Shards: ' + EH.shardsFound(s) + '/5';
     }
 
     // ---------- tutorial hints (non-blocking bubble + arrow + glowing button) ----------
