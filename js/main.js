@@ -205,6 +205,7 @@
   // The Back button (or back swipe) closes a window, like the X. It never drops you out of the game.
   function guardBack() { try { if (!(history.state && history.state.emberlight)) history.pushState({ emberlight: 1 }, ''); } catch (e) { /* ignore */ } }
   G.addEventListener('popstate', function () {
+    if (!$('signinPanel').classList.contains('hidden')) { guardBack(); $('signinBack').click(); return; }   // Back on the sign-in window = its Back button
     if (!playing && !editor.isOpen()) return;
     guardBack();
     if (editor.isOpen()) $('avBack').click();
@@ -293,11 +294,14 @@
 
   // ---------- playing together (v4) ----------
   var NO_NET = 'Playing together needs the internet. Ask a grown-up to check the Wi-Fi.';
+  var NOT_LISTED = 'This Google account is not on the family list yet. Ask a grown-up to add it.';
   function netError(err) {
     var m = String((err && err.message) || err);
     if (m === 'nohost') return 'No game has that code. Check the letters. Or ask your friend to tap Host first.';
     if (m === 'full') return 'That game is full.';
     if (m === 'taken') return 'That code is busy. Try again.';
+    if (m === 'signedout') return 'Sign in to play with friends.';
+    if (/permission_denied/i.test(m) || (err && /permission_denied/i.test(String(err.code)))) return NOT_LISTED;   // the rules said no: not on the family list
     if (!navigator.onLine) return NO_NET;
     return 'Could not reach the game. Check the internet and try again.';
   }
@@ -336,22 +340,55 @@
     $('roomChip').classList.add('hidden'); $('pauseCode').classList.add('hidden'); $('retryBtn').classList.remove('hidden');
   }
   function netWait(text) { $('netWaitText').textContent = text; ui.show('netWait'); }
-  function needLook(then) {
+  function needLook(then, back) {
     var look = lastLook(), named = false;
     try { named = !!localStorage.getItem('emberlight_name'); } catch (e) { /* ignore */ }
     if (named) { then(look.name, look.avatar); return; }
     ui.hide('title');
     editor.open(look.avatar, look.name, 'new', {
       onDone: function (av, name) { rememberLook(name, av); then(name, av); },
-      onBack: function () { refreshTitle(); ui.show('title'); }
+      onBack: function () { refreshTitle(); ui.show('title'); if (back) back(); }
     });
   }
+  // Online play needs the family Google sign-in (the same one as the town). Playing alone never asks.
+  // then() runs once someone is signed in; back() if they close the window instead.
+  function needSignin(then, back) {
+    if (!navigator.onLine) { $('loadMsg').textContent = NO_NET; back(); return; }
+    netWait('One moment...');
+    EH.netUser(6000).then(function (u) {
+      ui.hide('netWait');
+      if (u) { then(u); return; }
+      signinThen = then; signinBack = back;
+      $('signinMsg').textContent = ''; $('signinGo').disabled = false;
+      ui.hide('title'); ui.show('signinPanel'); guardBack();
+    }).catch(function (err) { ui.hide('netWait'); refreshTitle(); ui.show('title'); $('loadMsg').textContent = netError(err); console.warn('signin', err && err.message); back(); });
+  }
+  var signinThen = null, signinBack = null;
+  $('signinGo').addEventListener('click', function () {
+    audio.play('click');
+    var btn = this; btn.disabled = true;
+    $('signinMsg').textContent = 'Opening Google...';
+    EH.netSignIn().then(function () { return EH.netUser(6000); }).then(function (u) {
+      btn.disabled = false;
+      if (!u) { $('signinMsg').textContent = 'Sign-in did not finish. Try again.'; return; }
+      ui.hide('signinPanel'); var f = signinThen; signinThen = signinBack = null; if (f) f(u);
+    }).catch(function (err) {
+      btn.disabled = false;
+      $('signinMsg').textContent = !navigator.onLine ? NO_NET : err && err.code === 'auth/popup-blocked' ?
+        'The Google window was blocked. Ask a grown-up to allow pop-ups for this game, then try again.' : 'Sign-in did not finish. Try again.';
+      console.warn('signin', err && (err.code || err.message));
+    });
+  });
+  $('signinBack').addEventListener('click', function () {
+    ui.hide('signinPanel'); refreshTitle(); ui.show('title');
+    var f = signinBack; signinThen = signinBack = null; if (f) f();
+  });
   function lastCode(key) { try { var o = JSON.parse(localStorage.getItem(key) || 'null'); return o && Date.now() - o.at < 30 * 60000 ? o.code : null; } catch (e) { return null; } }
   function keepCode(key, code) { try { localStorage.setItem(key, JSON.stringify({ code: code, at: Date.now() })); } catch (e) { /* ignore */ } }
   function startHost(forceCode, fromState) {
     if (!navigator.onLine) { $('loadMsg').textContent = NO_NET; return Promise.resolve(null); }
     return new Promise(function (done) {
-      needLook(function (name, av) {
+      needSignin(function () { needLook(function (name, av) {
         netWait('Making your game...');
         EH.netLoad().then(function (db) {
           var s = fromState || EH.load(), isNew = false;
@@ -367,7 +404,7 @@
               done(room.code);
             });
         }).catch(function (err) { ui.hide('netWait'); refreshTitle(); ui.show('title'); $('loadMsg').textContent = netError(err); console.warn('host', err && err.message); done(null); });
-      });
+      }, function () { done(null); }); }, function () { done(null); });
     });
   }
   function startJoin(code) {
@@ -381,7 +418,9 @@
     if (prog.tools) prof.tools = prog.tools;
     if (typeof prog.torches === 'number') prof.torches = prog.torches;
     $('joinMsg').textContent = 'Finding the game...';
-    return EH.netLoad().then(function (db) { return EH.joinRoom(db, code, prof); }).then(function (room) {
+    return EH.netLoad().then(function (db) {
+      return EH.netUser(6000).then(function (u) { if (!u) throw new Error('signedout'); return EH.joinRoom(db, code, prof); });
+    }).then(function (room) {
       ui.hide('joinPanel'); $('joinMsg').textContent = '';
       net = room; mode = 'guest'; mySlot = room.slot;
       keepCode('emberlight_joincode', code);
@@ -392,12 +431,12 @@
   $('hostBtn').addEventListener('click', function () { audio.unlock(); audio.play('click'); startHost(); });
   $('joinBtn').addEventListener('click', function () {
     audio.unlock(); audio.play('click');
-    needLook(function () {
+    needSignin(function () { needLook(function () {
       ui.hide('title'); ui.show('joinPanel');
       $('codeInput').value = lastCode('emberlight_joincode') || '';
       $('joinMsg').textContent = navigator.onLine ? '' : NO_NET;
       setTimeout(function () { $('codeInput').focus(); }, 50);
-    });
+    }); }, function () {});
   });
   $('codeInput').addEventListener('input', function () { var v = EH.cleanCode(this.value).replace(/[0-9]/g, '').slice(0, 4); if (v !== this.value) this.value = v; });
   $('codeInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') startJoin(this.value); });
@@ -611,6 +650,10 @@
       // v4: playing together
       host: function (code, fresh) { if (fresh) EH.clearSave(); return startHost(code); },
       join: function (code) { return startJoin(code); },
+      signIn: function () { return EH.netLoad().then(function () { return EH.netSignIn(); }); },   // tests: the pretend account (?emu=)
+      signinShown: function () { return !$('signinPanel').classList.contains('hidden'); },
+      signinMsg: function () { return $('signinMsg').textContent; },
+      joinMsg: function () { return $('joinMsg').textContent; },
       net: function () {
         if (!state) return null;
         return { mode: mode, slot: mySlot, code: net ? net.code : null, waiting: net ? !!net.waiting : false,

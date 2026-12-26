@@ -3,11 +3,15 @@
    One player HOSTS: their screen runs the game rules for everyone and sends what is happening.
    The partner JOINS with a 4-letter code: their screen sends what they press and shows what the host sends.
    Firebase Realtime Database. Everything for one game lives at emberlight/rooms/<CODE>.
-   No accounts, no chat, no list of rooms. The room is deleted when the host leaves. */
+   Step 8 (12/26): online play uses the family's shared Google sign-in (shared/core/signin.js, the one 'cutesytown' app, so a
+   sign-in made in the town counts here too). Firebase is our own checked copy in shared/vendor/, never an outside host.
+   Playing alone never loads any of it. Who may host or join is decided by the database rules (the town's approved list),
+   not by this file. No chat, no list of rooms, and nothing about the account goes into the room.
+   The room is deleted when the host leaves.
+   Called by: main.js (EH.netLoad, EH.netUser, EH.netSignIn, EH.hostRoom, EH.joinRoom). */
 (function (G) {
   'use strict';
   var EH = G.EH, C = EH.C;
-  var SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var ROOT = 'emberlight/rooms/';
   var LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ';   // no I, L or O: they look like 1 and 0
   var STALE = 120000;          // a host that has not checked in for 2 minutes is gone
@@ -66,31 +70,55 @@
     return id;
   };
 
-  // ---------- load Firebase only when someone taps Host or Join (playing alone never needs it) ----------
-  var loading = null;
-  function addScript(src) {
-    return new Promise(function (ok, bad) {
-      var s = document.createElement('script');
-      s.src = src; s.async = false;
-      s.onload = function () { ok(); };
-      s.onerror = function () { bad(new Error('load ' + src)); };
-      document.head.appendChild(s);
-    });
-  }
+  // ---------- the shared sign-in: Firebase loads only when someone taps Host or Join (playing alone never needs it) ----------
+  // ?emu=9123&who=A (tests on this PC only, inert on github.io): the real Firebase SDK on the LOCAL database emulator, so the
+  // real rules are enforced, with a pretend Google account player-a@example.com that starts signed out (same as the town's).
+  var LOCAL = G.location && /^(localhost|127\.0\.0\.1)$/.test(G.location.hostname);
+  var QS = LOCAL ? new URLSearchParams(G.location.search) : null;
+  var EMU = QS && /^\d{4,5}$/.test(QS.get('emu') || '') && /^[A-Za-z0-9]{1,12}$/.test(QS.get('who') || '') ?
+    { port: +QS.get('emu'), ns: /^[a-z0-9-]{3,40}$/.test(QS.get('ns') || '') ? QS.get('ns') : 'demo-cutesy',
+      user: { uid: 'uEmu' + QS.get('who'), email: 'player-' + QS.get('who').toLowerCase() + '@example.com', name: 'Player ' + QS.get('who') } } : null;
+  function EmuAuth(u) { this.u = u; this.on = false; this.subs = []; }
+  EmuAuth.prototype.onUser = function (f) {
+    var s = this; s.subs.push(f); Promise.resolve().then(function () { f(s.on ? s.u : null); });
+    return function () { s.subs = s.subs.filter(function (x) { return x !== f; }); };
+  };
+  EmuAuth.prototype.signIn = function () { var s = this; s.on = true; s.subs.forEach(function (f) { f(s.u); }); return Promise.resolve(); };
+  EmuAuth.prototype.signOut = function () { var s = this; s.on = false; s.subs.forEach(function (f) { f(null); }); return Promise.resolve(); };
+
+  var loading = null, auth = null;
+  // -> Promise of the database. Also gets the sign-in ready (auth), so the Sign in button can open Google's window at once.
   EH.netLoad = function () {
     if (loading) return loading;
-    loading = (G.firebase && G.firebase.database ? Promise.resolve() :
-      addScript(SDK + 'firebase-app-compat.js').then(function () { return addScript(SDK + 'firebase-database-compat.js'); }))
-      .then(function () {
-        var cfg = G.FAMILY_GAMES_FIREBASE;
-        if (!cfg) throw new Error('no config');
-        var fb = G.firebase, app = null;
-        try { app = fb.app('emberlight'); } catch (e) { app = fb.initializeApp(cfg, 'emberlight'); }
-        return app.database();
-      });
+    var FS = G.FamilySignin;
+    if (!FS) return Promise.reject(new Error('nosignin'));
+    loading = EMU ? FS.loadSdk().then(function () {
+      var cfg = Object.assign({}, G.FAMILY_GAMES_FIREBASE, { databaseURL: 'https://' + EMU.ns + '.firebaseio.com' }), app;
+      try { app = G.firebase.app('emberemu'); } catch (e) { app = G.firebase.initializeApp(cfg, 'emberemu'); }
+      var db = app.database();
+      db.useEmulator('127.0.0.1', EMU.port, { mockUserToken: { sub: EMU.user.uid, user_id: EMU.user.uid, email: EMU.user.email,
+        email_verified: true, firebase: { sign_in_provider: 'google.com', identities: {} } } });
+      auth = new EmuAuth(EMU.user);
+      return db;
+    }) : FS.load().then(function (r) { auth = r.auth; return r.db; });
     loading.catch(function () { loading = null; });
     return loading;
   };
+  // -> Promise of the Google account signed in on this device ({uid, email, name}), or null if nobody is after ms
+  EH.netUser = function (ms) {
+    return EH.netLoad().then(function () {
+      return new Promise(function (ok) {
+        var off = null, done = false;
+        function end(u) { if (done) return; done = true; if (off) off(); ok(u || null); }
+        off = auth.onUser(end);
+        if (done && off) off();
+        setTimeout(function () { end(null); }, ms || 6000);
+      });
+    });
+  };
+  // Google's "choose an account" window. Call it straight from a tap (after netLoad), or the browser blocks the window.
+  EH.netSignIn = function () { return auth ? auth.signIn() : Promise.reject(new Error('nosignin')); };
+  EH.netEmu = function () { return !!EMU; };
 
   // events a partner hears even when they did not cause them
   var SHARED = { dusk: 1, nightstart: 1, dawn: 1, newday: 1, firelow: 1, fireout: 1, gameover: 1, win: 1, growl: 1, gloamcall: 1,

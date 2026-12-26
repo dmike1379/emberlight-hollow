@@ -121,6 +121,16 @@
   <div id="codeWho" class="small"></div>
   <button class="btn primary close">OK, let's play!</button>
 </div></div>
+<div id="signinPanel" class="panel hidden"><div class="card center">
+  <button class="xbtn" type="button" aria-label="Close" data-back="signinBack">&#10005;</button>
+  <h2>Sign in to play with friends</h2>
+  <p>Playing together uses the same Google sign-in as the town. Playing alone needs no sign-in.</p>
+  <div id="signinMsg" class="small msg"></div>
+  <div class="row2">
+    <button class="btn ghost" id="signinBack">Back</button>
+    <button class="btn primary" id="signinGo">Sign in with Google</button>
+  </div>
+</div></div>
 <div id="netWait" class="panel hidden"><div class="card"><h2 id="netWaitText">Getting ready...</h2></div></div>
 
 <!-- ===== Panels ===== -->
@@ -266,7 +276,7 @@
   <p id="errorText"></p>
 </div></div>
 
-<script src="https://cdn.jsdelivr.net/npm/babylonjs@9.40.0/babylon.js"></script>
+<script src="shared/vendor/babylonjs/9.40.0/babylon.js" integrity="sha384-mdnVsGJ6suVHrFvTeLjfryAQIDQon85SwJnFnIYop1mb0jmeURr46W+fUfFtBg41"></script>
 <script src="js/core.js"></script>
 <script src="js/sim.js"></script>
 <script src="js/hints.js"></script>
@@ -276,7 +286,10 @@
 <script src="js/ui.js"></script>
 <script src="js/avatar_ui.js"></script>
 <script src="js/input.js"></script>
-<script src="js/firebase_config.js"></script>
+<!-- the shared sign-in (family-shared, copied in by its tools/sync.py): Firebase itself loads only when someone taps Host or Join -->
+<script src="shared/config/firebase.js"></script>
+<script src="shared/config/libraries.js"></script>
+<script src="shared/core/signin.js"></script>
 <script src="js/net.js"></script>
 <script src="js/totown.js"></script>
 <script src="js/playrec.js"></script>

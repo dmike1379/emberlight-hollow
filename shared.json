@@ -1,0 +1,5 @@
+{ "files": [
+  "config/firebase.js", "config/libraries.js", "core/signin.js",
+  "vendor/firebase/10.12.2/firebase-app-compat.js", "vendor/firebase/10.12.2/firebase-auth-compat.js", "vendor/firebase/10.12.2/firebase-database-compat.js", "vendor/firebase/10.12.2/package.json",
+  "vendor/babylonjs/9.40.0/babylon.js", "vendor/babylonjs/9.40.0/license.md"
+] }

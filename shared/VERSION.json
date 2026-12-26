@@ -1,0 +1,15 @@
+{
+  "note": "Written by family-shared tools/sync.py. Do not edit shared/ by hand.",
+  "source_commit": "e39c06c",
+  "files": {
+    "config/firebase.js": "b59f5a2fd9402fa94b55fe575da098dd694e414e7d9b3006f1662f593fee46e7",
+    "config/libraries.js": "4e8e25866bc02197203ecd19ccaca53219a70acc93d3083dbb0b98933db82c0b",
+    "core/signin.js": "44687af6f1c7df5a6fcb946b0cddfc52cd4f3f78c2d01bb834566a6504ba470c",
+    "vendor/firebase/10.12.2/firebase-app-compat.js": "24a1fd90a9424647636669f59013201ba385eff82a58f88c76a7d400d4d71139",
+    "vendor/firebase/10.12.2/firebase-auth-compat.js": "277f6ef70525168247921e7a51fe995ecc66f9c3cf56c97f0d2bc262f74b5906",
+    "vendor/firebase/10.12.2/firebase-database-compat.js": "274e3b01a7b86dc52441f9d0980ba765b7df6e5eff6e2d05a5ae62980140eca8",
+    "vendor/firebase/10.12.2/package.json": "9009845c237c8ed57e0ad3615749c19e05b3bff9d83639dcb091beaa1b498d97",
+    "vendor/babylonjs/9.40.0/babylon.js": "d252dd1d16e568d1194273179c227341c602e5be3536eb84e118b160d72883a0",
+    "vendor/babylonjs/9.40.0/license.md": "3a1160f88f3ffdafee129832f8bf5806073f77a43962f15a13ab63f1a5047372"
+  }
+}
