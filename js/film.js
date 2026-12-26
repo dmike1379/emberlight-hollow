@@ -23,7 +23,7 @@
     for (var i = 0; i < list.length; i++) { var c = list[i].getRenderingCanvas && list[i].getRenderingCanvas(); if (c && c.id === 'game') return list[i]; }
     return null;
   }
-  function toast(t) { S.last = t; var box = $('toasts'); if (!box) return; var d = el('div', 'toast', ''); d.textContent = t; box.appendChild(d); setTimeout(function () { d.remove(); }, 3500); }
+  function toast(t) { S.last = t; var box = $('toasts'); if (box && G.FamilyMessage) G.FamilyMessage.show(box, t, { outMs: 3500, goneMs: 3500, max: 99 }); }   // family-shared ui/message.js
   var stopPrev = null, P = null;
   function closeCam() { if (stopPrev) { stopPrev(); stopPrev = null; } PR.closeCamera(S.cam); S.cam = null; }
   function paint() {

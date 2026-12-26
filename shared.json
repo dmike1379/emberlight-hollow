@@ -1,5 +1,8 @@
 { "files": [
-  "config/firebase.js", "config/libraries.js", "core/signin.js",
-  "vendor/firebase/10.12.2/firebase-app-compat.js", "vendor/firebase/10.12.2/firebase-auth-compat.js", "vendor/firebase/10.12.2/firebase-database-compat.js", "vendor/firebase/10.12.2/package.json",
-  "vendor/babylonjs/9.40.0/babylon.js", "vendor/babylonjs/9.40.0/license.md"
+  "config/firebase.js", "config/libraries.js", "core/signin.js", "vendor/firebase/10.12.2/firebase-app-compat.js", "vendor/firebase/10.12.2/firebase-auth-compat.js",
+  "vendor/firebase/10.12.2/firebase-database-compat.js", "vendor/firebase/10.12.2/package.json", "vendor/babylonjs/9.40.0/babylon.js",
+  "vendor/babylonjs/9.40.0/license.md", "core/report.js", "ui/sound.js", "ui/message.js", "offline/sw_core.js"
+],
+  "not_offline": [
+  "vendor/firebase/10.12.2/package.json", "vendor/babylonjs/9.40.0/babylon.js", "vendor/babylonjs/9.40.0/license.md", "offline/sw_core.js"
 ] }

@@ -5,7 +5,7 @@
   var EH = G.EH = G.EH || {};
 
   EH.createAudio = function () {
-    var AC = G.AudioContext || G.webkitAudioContext;
+    var AC = (G.FamilySound && G.FamilySound.Shared) || G.AudioContext || G.webkitAudioContext;   // the one shared player (family-shared ui/sound.js)
     var ctx = null, master = null, muted = false, noiseBuf = null;
     var amb = {};
     var beatT = 0, crackleT = 0, birdT = 4, cricketT = 1, howlT = 30;

@@ -1,6 +1,6 @@
 {
   "note": "Written by family-shared tools/sync.py. Do not edit shared/ by hand.",
-  "source_commit": "e39c06c",
+  "source_commit": "9dd341d",
   "files": {
     "config/firebase.js": "b59f5a2fd9402fa94b55fe575da098dd694e414e7d9b3006f1662f593fee46e7",
     "config/libraries.js": "4e8e25866bc02197203ecd19ccaca53219a70acc93d3083dbb0b98933db82c0b",
@@ -10,6 +10,10 @@
     "vendor/firebase/10.12.2/firebase-database-compat.js": "274e3b01a7b86dc52441f9d0980ba765b7df6e5eff6e2d05a5ae62980140eca8",
     "vendor/firebase/10.12.2/package.json": "9009845c237c8ed57e0ad3615749c19e05b3bff9d83639dcb091beaa1b498d97",
     "vendor/babylonjs/9.40.0/babylon.js": "d252dd1d16e568d1194273179c227341c602e5be3536eb84e118b160d72883a0",
-    "vendor/babylonjs/9.40.0/license.md": "3a1160f88f3ffdafee129832f8bf5806073f77a43962f15a13ab63f1a5047372"
+    "vendor/babylonjs/9.40.0/license.md": "3a1160f88f3ffdafee129832f8bf5806073f77a43962f15a13ab63f1a5047372",
+    "core/report.js": "9134d153b80d4d74a5239f3a017d26079ef860edec6bdf167df5f34e48db35fb",
+    "ui/sound.js": "0cfd8def9f33e32d4eb06b3bb4ff15d3eca6240289b513ab46790fc8190729dc",
+    "ui/message.js": "9ef16c869bc5a838ddb9466c6e5160b3abc4f783cffdd14ce08f3dd0c685047e",
+    "offline/sw_core.js": "9dc8340861058340d50387085337b2f1b5e8260e0cd5ad21b34189b20be69250"
   }
 }

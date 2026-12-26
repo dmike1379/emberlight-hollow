@@ -56,12 +56,10 @@
     });
 
     // ---------- toasts and tips ----------
+    // the shared stacking messages (family-shared ui/message.js), 4 at most
     function toast(text, long) {
-      var box = $('toasts');
-      while (box.children.length > 3) box.removeChild(box.firstChild);
-      var d = document.createElement('div'); d.className = 'toast'; d.textContent = text; box.appendChild(d);
-      setTimeout(function () { d.classList.add('out'); }, long ? 3600 : 2000);
-      setTimeout(function () { if (d.parentNode) d.parentNode.removeChild(d); }, long ? 4200 : 2600);
+      if (G.FamilyMessage) G.FamilyMessage.show($('toasts'), text, { outMs: long ? 3600 : 2000, goneMs: long ? 4200 : 2600, max: 4 });
+      else if (G.FamilyReport) G.FamilyReport.note('toast', 'shared/ui/message.js did not load');
     }
     var tipQueue = [], tipTimer = 0, tipShown = false;
     function tip(text) { if (tipQueue.indexOf(text) < 0) tipQueue.push(text); }
