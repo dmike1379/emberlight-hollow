@@ -1,7 +1,9 @@
-/* Emberlight Hollow - avatar.js
-   Builds the player's character from the avatar object (plain ids and hex colors).
-   Used by the in-game renderer and by the live preview on the "Make your explorer" screen.
-   Also shows crafted gear (pelt cloak, fur pack, tools, Dawn Lantern) and plays emotes. */
+/* family-shared - game/avatar.js (the ONE character builder; step 12, from the town's copy)
+   Builds a player's 3D character (Babylon.js) from the avatar object: plain option ids and hex colours.
+   Used by: Cutesy Town (render.js, the look editor) and Emberlight Hollow (render.js, the "Make your explorer" preview).
+   Each site keeps its own option lists and EH.normalizeAvatar in its own core.js, so a site only ever draws the looks it allows.
+   Also draws crafted gear (pelt cloak, fur pack, tools, Dawn Lantern), the town's gift pieces (elf hat, elf collar) and the
+   robber's stripes (o.stripe), and plays emotes. A piece a site never allows is simply never asked for there. */
 (function (G) {
   'use strict';
   var EH = G.EH = G.EH || {};
@@ -84,7 +86,7 @@
       tp.push(ball(0.42, shade(outC, 0.85), [0, 1.4, -0.2], [1, 0.5, 0.6], 1));
       tp.push(box(0.04, 0.6, 0.04, shade(outC, 0.7), [0, 1.0, 0.31], [0.25, 0, 0]));
     } else if (o2 === 'flannel') {
-      for (var b2 = 0; b2 < 5; b2++) tp.push(cyl(0.16, 0.44 + b2 * 0.04, 0.48 + b2 * 0.04, 8, b2 % 2 ? shade(outC, 0.55) : outC, [0, 1.3 - b2 * 0.15, 0]));
+      for (var b2 = 0; b2 < 5; b2++) tp.push(cyl(0.16, 0.44 + b2 * 0.04, 0.48 + b2 * 0.04, 8, b2 % 2 ? (o.stripe ? rgb(o.stripe) : shade(outC, 0.55)) : outC, [0, 1.3 - b2 * 0.15, 0]));   // o.stripe: the town's robber (black and white)
       tp.push(cone(0.14, 0.3, 3, shade(outC, 0.5), [0, 1.33, 0.13], [Math.PI, 0, 0]));
     } else if (o2 === 'vest') {
       tp.push(cyl(0.75, 0.42, 0.6, 8, shirtC, [0, 1.0, 0]));
@@ -173,6 +175,10 @@
     if (hat === 'cap') { ht.push(ball(0.47, hatC, [0, 1.74, -0.01], [1, 0.7, 1])); ht.push(box(0.3, 0.03, 0.22, shade(hatC, 0.75), [0, 1.73, 0.26])); ht.push(ball(0.05, WHITE, [0, 1.9, -0.01], null, 1)); }
     if (hat === 'leafcrown') for (var li = 0; li < 9; li++) { var la = li / 9 * 6.28; ht.push(cone(0.16, 0.08, 3, li % 2 ? [0.3, 0.6, 0.25] : shade(hatC, 1), [Math.cos(la) * 0.2, 1.84, Math.sin(la) * 0.2], [0, -la, Math.sin(la) * 0.3], [1, 1, 0.4])); }
     if (hat === 'mushroom') { ht.push(ball(0.66, hatC, [0, 1.82, 0], [1, 0.55, 1])); for (var md = 0; md < 6; md++) { var ma = md * 1.05; ht.push(ball(0.08, WHITE, [Math.cos(ma) * 0.22, 1.9 + (md % 2) * 0.03, Math.sin(ma) * 0.22], [1, 0.5, 1], 1)); } }
+    if (hat === 'elfhat') {   // the elf suit's hat (a Christmas present): a soft pointed hat, a white band, a pompom
+      ht.push(torus(0.44, 0.08, WHITE, [0, 1.75, -0.02])); ht.push(cone(0.56, 0.44, 10, hatC, [0, 2.02, -0.06], [-0.25, 0, 0]));
+      ht.push(ball(0.12, WHITE, [0, 2.29, -0.13], null, 1));
+    }
     if (hat === 'feather') { ht.push(torus(0.43, 0.05, hatC, [0, 1.73, 0])); ht.push(cone(0.35, 0.08, 4, mix(hatC, WHITE, 0.4), [-0.16, 1.88, -0.12], [0.2, 0, 0.35], [1, 1, 0.3])); }
     if (hat !== 'none' && hat !== 'leafcrown' && hat !== 'feather') {
       // keep long styles visible below hats, but drop the parts a hat would hide
@@ -192,6 +198,7 @@
     var np = [];
     if (av.scarf === 'scarf') { np.push(torus(0.36, 0.1, scarfC, [0, 1.38, 0])); np.push(box(0.1, 0.32, 0.05, scarfC, [0.12, 1.2, 0.24], [0.15, 0, 0.1])); np.push(box(0.1, 0.04, 0.05, shade(scarfC, 0.6), [0.12, 1.08, 0.25])); }
     if (av.scarf === 'bandana') { np.push(torus(0.34, 0.06, scarfC, [0, 1.38, 0])); np.push(cone(0.22, 0.26, 3, scarfC, [0, 1.25, 0.2], [Math.PI, 0, 0], [1, 1, 0.3])); }
+    if (av.scarf === 'elfcollar') { np.push(torus(0.38, 0.06, scarfC, [0, 1.38, 0])); for (var zc = 0; zc < 8; zc++) np.push(cone(0.16, 0.13, 3, scarfC, [Math.sin(zc * 0.785) * 0.24, 1.31, Math.cos(zc * 0.785) * 0.24], [2.5, zc * 0.785, 0])); }   // the elf suit's zigzag collar
     group(np, body, 'neck');
 
     // ---- backpack

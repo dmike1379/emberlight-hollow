@@ -1,11 +1,24 @@
-/* Emberlight Hollow - input.js
-   Keyboard, mouse and touch turned into "intents" for the rules (sim.js)
-   and into camera angles for the renderer. */
+/* family-shared - ui/input.js (the ONE input reader for the 3D games; step 12, from the town's and Emberlight's copies)
+   Keyboard, mouse and touch turned into "intents" (walk, run, act ...) and into camera angles.
+   Left side of a touch screen = joystick, right side = drag to look, two fingers = zoom.
+   Who calls it: Cutesy Town (app.js) and Emberlight Hollow (main.js), each once, after core.js (EH.clamp, EH.C):
+       EH.createInput(canvas, ui, game)
+   ui   = { joystick(on, x, y, dx, dy), setTouch(on) }: draws the on-screen stick and shows the touch buttons.
+   game = what belongs to the game itself; the walking, looking, zoom and pinch rules are the same everywhere:
+     edgeKeys   { code: name }   a key that makes a one-shot press, read by collect() as it[name]
+                                 ('action' also counts as held while the key is down: E and Space)
+     fireKeys   { code: name }   a key that calls the listener set with on(name, fn) (open the map, the menu ...)
+     fireActs   [name, ...]      an on-screen [data-act] button that calls a listener instead of making a press
+     edges      [name, ...]      the one-shot presses collect() returns, in this order, after mx mz sprint action tap hold
+     stick      true/false       collect() also returns ix, iy: the stick itself (the town's driving, vehicles.js)
+   A game's collect() result has exactly the keys it had before this file was shared (Emberlight sends it to the room). */
 (function (G) {
   'use strict';
-  var EH = G.EH = G.EH || {};
+  var EH = G.EH = G.EH || {};   // EH.clamp and EH.C come from core.js
 
-  EH.createInput = function (canvas, ui) {
+  EH.createInput = function (canvas, ui, game) {
+    if (!game || !game.edgeKeys || !game.fireKeys || !game.fireActs || !game.edges) throw new Error('createInput: the game must pass its keys');
+    var KEYMAP = game.edgeKeys, FIREKEYS = game.fireKeys, FIREACTS = game.fireActs, EDGES = game.edges, STICK = !!game.stick;
     var C = EH.C;
     var keys = {};
     var edges = {};                 // one-shot presses since last collect()
@@ -25,21 +38,16 @@
     function fire(name) { if (listeners[name]) listeners[name](); }
 
     // ---------- keyboard ----------
-    var KEYMAP = { KeyE: 'action', Space: 'action', KeyQ: 'eat', KeyF: 'cook', KeyT: 'torch', KeyR: 'sling', KeyG: 'emote' };
     G.addEventListener('keydown', function (e) {
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
       var c = e.code;
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].indexOf(c) >= 0) e.preventDefault();
       if (e.repeat) return;
       keys[c] = true;
-      if (KEYMAP[c]) { edges[KEYMAP[c]] = true; if (KEYMAP[c] === 'action') held.action = true; }
-      if (c === 'KeyC') fire('craft');
-      if (c === 'KeyM') fire('map');
-      if (c === 'KeyJ') fire('journal');
-      if (c === 'KeyB' || c === 'KeyI') fire('sack');
+      if (Object.prototype.hasOwnProperty.call(KEYMAP, c)) { edges[KEYMAP[c]] = true; if (KEYMAP[c] === 'action') held.action = true; }
+      if (Object.prototype.hasOwnProperty.call(FIREKEYS, c)) fire(FIREKEYS[c]);
       if (c === 'Equal' || c === 'NumpadAdd') zoomBy(0.7);
       if (c === 'Minus' || c === 'NumpadSubtract') zoomBy(1 / 0.7);
-      if (c === 'Escape' || c === 'KeyP') fire('pause');
     });
     G.addEventListener('keyup', function (e) {
       keys[e.code] = false;
@@ -146,7 +154,7 @@
         else if (act === 'sprint') { held.sprint = !held.sprint; el.classList.toggle('on', held.sprint); }
         else if (act === 'zoomIn') zoomBy(0.7);
         else if (act === 'zoomOut') zoomBy(1 / 0.7);
-        else if (act === 'craft' || act === 'map' || act === 'journal' || act === 'pause' || act === 'sack') fire(act);
+        else if (FIREACTS.indexOf(act) >= 0) fire(act);
         else edges[act] = true;
         el.classList.add('pressed');
       });
@@ -179,9 +187,10 @@
           mx: fx * iy + rx * ix, mz: fz * iy + rz * ix,
           sprint: !!(keys.ShiftLeft || keys.ShiftRight || held.sprint),
           action: !!(edges.action || held.action),
-          tap: !!edges.action, hold: !!held.action,
-          eat: !!edges.eat, cook: !!edges.cook, torch: !!edges.torch, sling: !!edges.sling, emote: !!edges.emote
+          tap: !!edges.action, hold: !!held.action
         };
+        for (var ei = 0; ei < EDGES.length; ei++) it[EDGES[ei]] = !!edges[EDGES[ei]];
+        if (STICK) { it.ix = ix; it.iy = iy; }   // the stick itself (forward/back, steer), for driving (vehicles.js)
         edges = {};
         return it;
       }

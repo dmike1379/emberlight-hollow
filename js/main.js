@@ -14,6 +14,15 @@
   var state = null, renderer = null, input = null;
   var playing = false, paused = false, saveTimer = 30, koShown = false, ended = false;
   var pending = null;   // intents from menus (craft, store, drop, take, trade), applied next frame
+  // the forest's own keys for the shared input reader (shared/ui/input.js): E/Space act, Q eat, F cook, T torch, R sling,
+  // G emote, C craft, M map, J journal, B/I sack, Esc/P pause. collect() keys stay the same: the guest sends them to the room.
+  var EMBER_KEYS = {
+    edgeKeys: { KeyE: 'action', Space: 'action', KeyQ: 'eat', KeyF: 'cook', KeyT: 'torch', KeyR: 'sling', KeyG: 'emote' },
+    fireKeys: { KeyC: 'craft', KeyM: 'map', KeyJ: 'journal', KeyB: 'sack', KeyI: 'sack', Escape: 'pause', KeyP: 'pause' },
+    fireActs: ['craft', 'map', 'journal', 'pause', 'sack'],
+    edges: ['eat', 'cook', 'torch', 'sling', 'emote'],
+    stick: false
+  };
   // v4: 'solo' (playing alone), 'host' (runs the world for everyone) or 'guest' (joined a friend's game)
   var mode = 'solo', net = null, mySlot = 0, waitShown = false;
   // the world save belongs to the host; a partner only keeps their own sack and tools
@@ -153,7 +162,7 @@
       ui.show('errorPanel'); console.error(err); return;
     }
     if (!input) {
-      input = EH.createInput(canvas, ui);
+      input = EH.createInput(canvas, ui, EMBER_KEYS);
       input.on('craft', function () { if (editor.isOpen()) return; if (playing && !ui.isOpen()) openCraft(); else if (ui.openName() === 'craftPanel') ui.close(); });
       input.on('map', function () { if (editor.isOpen()) return; if (playing && !ui.isOpen()) openMap(); else if (ui.openName() === 'mapPanel') ui.close(); });
       input.on('sack', function () { if (editor.isOpen()) return; if (playing && !ui.isOpen()) openSack(); else if (ui.openName() === 'sackPanel') ui.close(); });
