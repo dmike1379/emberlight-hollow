@@ -3,7 +3,7 @@
    by itself when a shared file changes). Only this app's own caches are touched.
    The logic is the shared one: shared/offline/sw_core.js (family-shared), way 'cache-first'.
    Called by: the small script at the bottom of index.html (registers it on https, and on localhost with ?sw=1). */
-const VERSION = 'v4.8';
+const VERSION = 'v4.9';
 const PREFIX = 'emberlight-';
 const BABYLON = 'shared/vendor/babylonjs/9.40.0/babylon.js';   // our own checked copy of the 3D engine (9 MB), saved apart and saved again if missing
 // shared-files: written by family-shared tools/sync.py from shared.json. Do not edit by hand.
@@ -18,7 +18,7 @@ const SHARED_FILES = [
   'shared/ui/sound.js',
   'shared/ui/message.js',
 ];
-const SHARED_STAMP = '7b8719902568';
+const SHARED_STAMP = '8b16411538c9';
 // end shared-files
 const CORE = ['./', 'index.html', 'style.css', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png',
